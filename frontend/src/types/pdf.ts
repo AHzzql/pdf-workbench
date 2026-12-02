@@ -86,3 +86,8 @@ export interface Selection {
   page: number;
   bounds: Rect[];
 }
+export interface EditablePage {
+  id: number;
+  number: number;
+  rotation: number;
+}

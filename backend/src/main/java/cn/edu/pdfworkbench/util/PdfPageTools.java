@@ -111,16 +111,19 @@ public final class PdfPageTools {
 
   public static void organize(PDDocument source, String expression, int rotation, OutputStream out)
       throws IOException {
+    organize(source, expression, rotation, null, Integer.MAX_VALUE, out);
+  }
+
+  private record PageEdit(int number, int rotation) {}
+
+  public static void organize(PDDocument source, String expression, int rotation, String edits,
+      int maxPages, OutputStream out) throws IOException {
     requireEditable(source, true);
     if (!Set.of(0, 90, 180, 270).contains(rotation))
       throw new PdfParameterException("INVALID_ROTATION", "旋转角度须为 0、90、180 或 270");
-    var selected = new LinkedHashSet<Integer>();
-    for (String part : expression.split(",", -1)) {
-      if (part.isBlank()) throw new PdfParameterException("INVALID_PAGES", "请填写需保留的页码");
-      for (int page : PageSelection.parse(part, source.getNumberOfPages()).pages()) {
-        if (!selected.add(page)) throw new PdfParameterException("INVALID_PAGES", "页码不能重复");
-      }
-    }
+    var order = pageOrder(expression, edits, source.getNumberOfPages(), maxPages);
+    var selected = new TreeSet<Integer>();
+    for (var edit : order) selected.add(edit.number());
     // Splitter repairs page and annotation destinations for the retained subset before reordering.
     var splitter = new Splitter() {
       int number;
@@ -133,16 +136,48 @@ public final class PdfPageTools {
     try (var result = splitter.split(source).getFirst()) {
       var indexed = new HashMap<Integer, PDPage>();
       int i = 0;
-      for (int original : new TreeSet<>(selected)) indexed.put(original, result.getPage(i++));
+      for (int original : selected) indexed.put(original, result.getPage(i++));
       var tree = result.getPages();
       for (var page : indexed.values()) tree.remove(page);
-      for (int original : selected) {
-        var page = indexed.get(original);
-        page.setRotation((page.getRotation() + rotation) % 360);
-        tree.add(page);
+      var inserted = new HashSet<Integer>();
+      for (var edit : order) {
+        var base = indexed.get(edit.number());
+        PDPage page;
+        if (inserted.add(edit.number())) {
+          page = base;
+          tree.add(page);
+        } else {
+          page = result.importPage(base);
+        }
+        var originalRotation = source.getPage(edit.number() - 1).getRotation();
+        page.setRotation((originalRotation + rotation + edit.rotation()) % 360);
       }
       result.save(out);
     }
+  }
+
+  private static List<PageEdit> pageOrder(String expression, String edits, int total, int limit) {
+    if (edits != null && !edits.isBlank()) {
+      var parts = edits.split(",", -1);
+      if (parts.length > limit) throw pageLimit(limit);
+      var order = new ArrayList<PageEdit>(parts.length);
+      var format = java.util.regex.Pattern.compile("([1-9][0-9]{0,5})@(0|90|180|270)");
+      for (var part : parts) {
+        var match = format.matcher(part.strip());
+        if (!match.matches() || Integer.parseInt(match.group(1)) > total)
+          throw new PdfParameterException("INVALID_PAGES", "缩略图编辑项必须包含有效原页码和旋转角度");
+        order.add(new PageEdit(Integer.parseInt(match.group(1)), Integer.parseInt(match.group(2))));
+      }
+      return order;
+    }
+    var selected = new LinkedHashSet<Integer>();
+    for (String part : expression.split(",", -1)) {
+      if (part.isBlank()) throw new PdfParameterException("INVALID_PAGES", "请填写需保留的页码");
+      for (int page : PageSelection.parse(part, total).pages()) {
+        if (!selected.add(page)) throw new PdfParameterException("INVALID_PAGES", "页码不能重复");
+      }
+    }
+    return selected.stream().map(page -> new PageEdit(page, 0)).toList();
   }
 
   public static void render(PDDocument source, String pages, String format, OutputStream out) throws IOException {

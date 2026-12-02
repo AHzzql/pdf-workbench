@@ -6,6 +6,8 @@ const props = defineProps<{
   pdf: PDFDocumentProxy;
   number: number;
   rotation: number;
+  width: number;
+  height: number;
 }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const visible = ref(false);
@@ -14,30 +16,39 @@ let task: RenderTask | undefined;
 let observer: IntersectionObserver | undefined;
 let revision = 0;
 
-watch([visible, () => props.rotation], async () => {
-  const current = ++revision;
-  if (task) {
-    task.cancel();
-    await task.promise.catch(() => {});
-  }
-  if (!visible.value || !canvas.value || current !== revision) return;
-  try {
-    page ??= await props.pdf.getPage(props.number);
-    if (!canvas.value || current !== revision) return;
-    const rotation = (page.rotate + props.rotation) % 360;
-    const initial = page.getViewport({ scale: 1, rotation });
-    const viewport = page.getViewport({
-      scale: Math.min(116 / initial.width, 128 / initial.height),
-      rotation,
-    });
-    canvas.value.width = Math.ceil(viewport.width);
-    canvas.value.height = Math.ceil(viewport.height);
-    task = page.render({ canvas: canvas.value, viewport });
-    await task.promise;
-  } catch {
-    // Keep the page number and editing controls available if its thumbnail cannot render.
-  }
-});
+watch(
+  [visible, () => props.rotation, () => props.width, () => props.height],
+  async () => {
+    const current = ++revision;
+    if (task) {
+      task.cancel();
+      await task.promise.catch(() => {});
+    }
+    if (!visible.value || !canvas.value || current !== revision) return;
+    try {
+      page ??= await props.pdf.getPage(props.number);
+      if (!canvas.value || current !== revision) return;
+      const rotation = (page.rotate + props.rotation) % 360;
+      const initial = page.getViewport({ scale: 1, rotation });
+      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const scale = Math.min(
+        props.width / initial.width,
+        props.height / initial.height,
+      );
+      const viewport = page.getViewport({
+        scale: scale * ratio,
+        rotation,
+      });
+      canvas.value.width = Math.ceil(viewport.width);
+      canvas.value.height = Math.ceil(viewport.height);
+      canvas.value.style.width = `${viewport.width / ratio}px`;
+      task = page.render({ canvas: canvas.value, viewport });
+      await task.promise;
+    } catch {
+      // Keep the page number and editing controls available if its thumbnail cannot render.
+    }
+  },
+);
 
 onMounted(() => {
   observer = new IntersectionObserver(

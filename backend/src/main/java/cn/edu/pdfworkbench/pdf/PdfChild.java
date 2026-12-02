@@ -89,7 +89,9 @@ public final class PdfChild {
           return success("application/pdf","annotated.pdf");
         }
         case "ORGANIZE" -> {
-          try(var stream=bounded()) { PdfPageTools.organize(document,string("pages"),field("rotation").intValue(),stream); }
+          try(var stream=bounded()) {
+            PdfPageTools.organize(document,string("pages"),field("rotation").intValue(),string("pageEdits"),request.maxPages(),stream);
+          }
           return success("application/pdf","organized.pdf");
         }
         case "SPLIT" -> {

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { Field } from "../api/pdf";
+import type { EditablePage } from "../types/pdf";
 import {
   maxSourceFiles,
   sourceBatchTooLarge,
@@ -14,6 +15,7 @@ const props = defineProps<{
   file: File | null;
   busy: boolean;
   currentPage?: number;
+  pageEdits?: EditablePage[] | null;
 }>();
 const password = defineModel<string>("password", { default: "" });
 const queue = defineModel<File[]>("sources", { required: true });
@@ -68,7 +70,8 @@ const ready = computed(() => {
       Number.isInteger(page.value) && page.value > 0 && !!text.value.trim()
     );
   if (props.tool === "split") return !!cuts.value.trim();
-  if (props.tool === "organize") return !!pages.value.trim();
+  if (props.tool === "organize")
+    return !!props.pageEdits?.length || !!pages.value.trim();
   return ["pdf-to-images", "word-to-pdf", "pdf-to-word"].includes(props.tool);
 });
 
@@ -126,6 +129,13 @@ function submit() {
       emit("execute", "pages/organize", {
         pages: pages.value.trim(),
         rotation: rotation.value,
+        ...(props.pageEdits
+          ? {
+              pageEdits: props.pageEdits
+                .map(({ number, rotation }) => `${number}@${rotation}`)
+                .join(","),
+            }
+          : {}),
         password: null,
       });
       break;
@@ -274,7 +284,10 @@ function submit() {
         </p>
       </template>
       <template v-else-if="tool === 'organize'">
-        <label class="field"
+        <p v-if="pageEdits" class="parameter-note">
+          按预览区排列导出 {{ pageEdits.length }} 页。恢复原稿后可按页码编辑。
+        </p>
+        <label v-else class="field"
           >保留页面及顺序<input
             v-model="pages"
             required

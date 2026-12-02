@@ -42,8 +42,8 @@ public class PdfService {
   public void split(MultipartFile file,String cuts,HttpServletResponse response) throws IOException {
     run(file,null,"SPLIT",Map.of("cuts",cuts),Map.of(),response);
   }
-  public void organize(MultipartFile file,String pages,int rotation,HttpServletResponse response) throws IOException {
-    run(file,null,"ORGANIZE",Map.of("pages",pages,"rotation",rotation),Map.of(),response);
+  public void organize(MultipartFile file,String pages,int rotation,String pageEdits,HttpServletResponse response) throws IOException {
+    run(file,null,"ORGANIZE",Map.of("pages",pages,"rotation",rotation,"pageEdits",Objects.toString(pageEdits,"")),Map.of(),response);
   }
   public void renderPages(MultipartFile file,String password,String pages,String format,HttpServletResponse response) throws IOException {
     run(file,password,"RENDER_PAGES",Map.of("pages",Objects.toString(pages,""),"format",format),Map.of(),response);

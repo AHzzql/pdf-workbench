@@ -28,11 +28,11 @@ public class AccountSessionFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     String path = request.getRequestURI();
-    boolean ai = path.startsWith("/api/v1/pdf/ai/");
+    boolean scoped = path.startsWith("/api/v1/pdf/ai/") || path.equals("/api/v1/pdf/library");
     try {
       var identity = AccountController.identity();
       boolean check =
-          ai
+          scoped
               || path.endsWith("/session")
               || path.endsWith("/profile")
               || path.endsWith("/password");
@@ -41,16 +41,16 @@ public class AccountSessionFilter extends OncePerRequestFilter {
         if (session != null) session.invalidate();
         SecurityContextHolder.clearContext();
         identity = null;
-        if (ai) throw new ApiException(401, "ACCOUNT_LOGIN_REQUIRED", "账户会话已失效，请重新登录或继续游客使用");
+        if (scoped) throw new ApiException(401, "ACCOUNT_LOGIN_REQUIRED", "账户会话已失效，请重新登录或继续游客使用");
       }
-      if (!ai) {
+      if (!scoped) {
         chain.doFilter(request, response);
         return;
       }
       String owner = ChatWorkspace.owner(request, identity);
       String expected = request.getHeader("X-Chat-Space");
       if (expected != null && !expected.equals(owner))
-        throw new ApiException(409, "CHAT_SPACE_CHANGED", "聊天空间已切换，请重新打开智能助手");
+        throw new ApiException(409, "CHAT_SPACE_CHANGED", "工作空间已切换，请重新操作");
       final var account = identity;
       final var sessionId = request.getSession(false).getId();
       BooleanSupplier access = () -> sessions.active(sessionId, account, owner);

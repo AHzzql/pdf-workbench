@@ -38,6 +38,18 @@ async function start(tool: "text" | "tables", ...replies: Response[]) {
         user: null,
         workspaceId: "guest",
       });
+    if (url === "/api/v1/account/csrf")
+      return Response.json({ headerName: "X-CSRF-TOKEN", token: "test" });
+    if (url === "/api/v1/pdf/library") {
+      if (options.method !== "POST") return Response.json([]);
+      const file = (options.body as FormData).get("file") as File;
+      return Response.json({
+        id: file.name,
+        name: file.name,
+        size: file.size,
+        createdAt: 1,
+      });
+    }
     requests.push({ url, body: options.body as FormData });
     const reply = replies.shift();
     if (!reply) throw new Error("Unexpected request: " + url);

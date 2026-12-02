@@ -6,6 +6,8 @@ import java.util.List;
 public final class AiTypes {
   private AiTypes() {}
 
+  static final String LIBRARY_VERSION = "pdf-library-v1";
+
   public record Document(
       String id,
       String name,
@@ -16,6 +18,8 @@ public final class AiTypes {
       String status,
       String error,
       long createdAt) {}
+
+  public record LibraryPdf(String id, String name, long size, long createdAt) {}
 
   public record Chunk(String id, int page, int start, int end, String text, List<Rect> bounds) {}
 

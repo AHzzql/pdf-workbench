@@ -17,10 +17,12 @@ import { tools } from "../config/workbenchTools";
 import {
   maxSourceBytes,
   maxSourceFiles,
+  sourceBatchTooLarge,
   sourceProblem,
 } from "../config/sourceFiles";
 import AccountDialog from "../components/AccountDialog.vue";
-import { useAccount } from "../composables/useAccount";
+import { chatSpace, useAccount } from "../composables/useAccount";
+import { usePdfLibrary, type LibraryPdf } from "../composables/usePdfLibrary";
 import AppIcon from "../components/AppIcon.vue";
 import { useResizeHandle } from "../composables/useResizeHandle";
 import PasswordInput from "../components/PasswordInput.vue";
@@ -30,9 +32,10 @@ import ResultPanel from "../components/ResultPanel.vue";
 import FilePicker from "../components/FilePicker.vue";
 import AiAssistant from "../components/AiAssistant.vue";
 import { useDocument } from "../composables/useDocument";
-import type { Selection } from "../types/pdf";
+import type { EditablePage, Selection } from "../types/pdf";
 import type { Field } from "../api/pdf";
 const account = useAccount();
+const library = usePdfLibrary();
 const accountOpen = ref(false);
 const assistant = ref<InstanceType<typeof AiAssistant> | null>(null);
 const route = useRoute(),
@@ -49,10 +52,16 @@ const searchBox = ref<HTMLInputElement | null>(null);
 const opsPanel = ref<InstanceType<typeof PdfOperationsPanel> | null>(null);
 const imageTool = computed(() => tool.value === "images-to-pdf");
 const wordTool = computed(() => tool.value === "word-to-pdf");
+const pdfMode = computed(() => !imageTool.value && !wordTool.value);
 const queueTool = computed(() => imageTool.value || tool.value === "merge");
 const pdfs = shallowRef<File[]>([]);
 const images = shallowRef<File[]>([]);
 const word = shallowRef<File | null>(null);
+const openingSaved = ref("");
+const savedNotOpen = computed(() => {
+  const open = new Set(pdfs.value.map(library.id));
+  return library.entries.value.filter((entry) => !open.has(entry.id));
+});
 const sourceInfo = computed(() => {
   if (wordTool.value)
     return {
@@ -84,6 +93,8 @@ const sourceInfo = computed(() => {
 });
 const imageIndex = ref(0);
 const organizedPages = ref("");
+const pageEdits = ref<EditablePage[] | null>(null);
+const organizedName = ref("");
 const rotation = ref(0);
 const previewPage = ref(1);
 const sourceError = ref("");
@@ -99,6 +110,11 @@ const {
   clear,
   execute,
 } = useDocument();
+const downloadName = computed(() =>
+  tool.value === "organize" && organizedName.value
+    ? organizedName.value
+    : download.value?.name,
+);
 const workingFiles = computed({
   get: () =>
     wordTool.value
@@ -116,9 +132,11 @@ const workingFiles = computed({
       images.value = files;
       imageIndex.value = Math.max(0, index);
     } else {
+      const added = files.filter((entry) => !pdfs.value.includes(entry));
       pdfs.value = files;
       if (!file.value || !files.includes(file.value))
         activatePdf(files[0] ?? null);
+      for (const entry of added) void library.save(entry);
     }
   },
 });
@@ -266,8 +284,6 @@ let tableResultPages = "";
 watch(tool, () => {
   clear();
   sourceError.value = "";
-  organizedPages.value = "";
-  rotation.value = 0;
   toolQuery.value = "";
   catalogOpen.value = false;
   selection.value = null;
@@ -283,6 +299,23 @@ watch(mode, () => {
   clear();
   selection.value = null;
 });
+watch(
+  chatSpace,
+  (space, previous) => {
+    if (!previous) return;
+    pdfs.value = [];
+    images.value = [];
+    word.value = null;
+    imageIndex.value = 0;
+    if (file.value) activatePdf(null);
+    else clear();
+    watermark.value = null;
+    sourceError.value = "";
+    openingSaved.value = "";
+    if (!space) void account.refresh();
+  },
+  { flush: "sync" },
+);
 if (tool.value === "signatures") mode.value = "verify";
 function activatePdf(value: File | null) {
   if (file.value === value) return;
@@ -290,6 +323,8 @@ function activatePdf(value: File | null) {
   selection.value = null;
   previewPage.value = 1;
   organizedPages.value = "";
+  pageEdits.value = null;
+  organizedName.value = "";
   rotation.value = 0;
   certificate.value = null;
   trust.value = null;
@@ -297,27 +332,72 @@ function activatePdf(value: File | null) {
   form.userPassword = "";
   form.ownerPassword = "";
 }
-function addPdfs(files: File[]) {
+function resetPageEditor(order: string) {
+  pageEdits.value = null;
+  organizedPages.value = order;
+  organizedName.value = "";
+  rotation.value = 0;
+  clear();
+}
+function addPdfs(files: File[], save = true) {
   const extra = files.filter((entry) => !pdfs.value.includes(entry));
   for (const entry of extra) {
     const problem = sourceProblem(entry);
     if (problem) {
       sourceError.value = `“${entry.name}”：${problem}。`;
-      return;
+      return false;
     }
   }
   if (pdfs.value.length + extra.length > maxSourceFiles) {
     sourceError.value = "工作区最多打开 20 份 PDF，请先关闭一些文件。";
-    return;
+    return false;
+  }
+  if (
+    tool.value === "merge" &&
+    sourceBatchTooLarge([...pdfs.value, ...extra])
+  ) {
+    sourceError.value = "合并文件合计不能超过 50 MiB。";
+    return false;
   }
   pdfs.value = [...pdfs.value, ...extra];
   activatePdf(files[0]!);
   catalogOpen.value = false;
+  if (save) for (const entry of extra) void library.save(entry);
+  return true;
 }
 async function restorePdf(value: File) {
+  const space = chatSpace.value;
   if (imageTool.value || wordTool.value) await router.push("/text");
+  if (space !== chatSpace.value) return;
   sourceError.value = "";
-  addPdfs([value]);
+  addPdfs([value], false);
+}
+async function openSaved(entry: LibraryPdf) {
+  if (openingSaved.value || (busy.value && queueTool.value)) return;
+  const space = chatSpace.value;
+  openingSaved.value = entry.id;
+  sourceError.value = "";
+  try {
+    const saved = await library.open(entry);
+    if (space !== chatSpace.value) return;
+    library.remember(saved, entry.id);
+    if (addPdfs([saved], false)) mobilePane.value = "canvas";
+  } catch (cause) {
+    if (space === chatSpace.value)
+      sourceError.value =
+        cause instanceof Error ? cause.message : "无法打开已保存的 PDF";
+  } finally {
+    if (space === chatSpace.value) openingSaved.value = "";
+  }
+}
+function deleteSaved(entry: LibraryPdf) {
+  if (window.confirm(`从当前文件库删除“${entry.name}”？`))
+    void library.remove(entry);
+}
+function sizeLabel(size: number) {
+  return size < 1024 * 1024
+    ? (size / 1024).toFixed(1) + " KiB"
+    : (size / 1024 / 1024).toFixed(2) + " MiB";
 }
 function openSource(index: number) {
   sourceError.value = "";
@@ -434,6 +514,7 @@ function csv(index: number) {
   void execute("tables/csv", { pages: tableResultPages, tableIndex: index });
 }
 async function openResult() {
+  const space = chatSpace.value;
   const artifact = download.value;
   if (!artifact?.name.endsWith(".pdf")) return;
   if (pdfs.value.length >= maxSourceFiles) {
@@ -444,15 +525,17 @@ async function openResult() {
     sourceError.value = "结果文件超过预览限制，请下载后打开。";
     return;
   }
-  const resultFile = new File([artifact.blob], artifact.name, {
-    type: "application/pdf",
-  });
+  const resultFile = new File(
+    [artifact.blob],
+    downloadName.value ?? artifact.name,
+    {
+      type: "application/pdf",
+    },
+  );
   if (tool.value !== "text") await router.push("/text");
+  if (space !== chatSpace.value) return;
   sourceError.value = "";
-  pdfs.value = [...pdfs.value, resultFile];
-  catalogOpen.value = false;
-  activatePdf(resultFile);
-  mobilePane.value = "canvas";
+  if (addPdfs([resultFile])) mobilePane.value = "canvas";
 }
 </script>
 <template>
@@ -545,7 +628,9 @@ async function openResult() {
         <div class="library-heading">
           <h2>
             {{ sourceInfo.library }}
-            <small>{{ workingFiles.length }}</small>
+            <small>{{
+              workingFiles.length + (pdfMode ? savedNotOpen.length : 0)
+            }}</small>
           </h2>
           <button
             class="add-source"
@@ -558,7 +643,34 @@ async function openResult() {
             <AppIcon name="plus" />
           </button>
         </div>
-        <div v-if="!workingFiles.length" class="no-files">
+        <p v-if="pdfMode" class="library-scope">
+          {{ account.user.value ? "账户空间" : "游客空间 · 仅此会话可见" }}
+        </p>
+        <p
+          v-if="pdfMode && library.loading.value"
+          class="library-scope"
+          role="status"
+        >
+          正在载入已保存的 PDF…
+        </p>
+        <div
+          v-if="pdfMode && library.error.value"
+          class="library-feedback"
+          role="alert"
+        >
+          {{ library.error.value }}
+          <button
+            v-if="chatSpace"
+            type="button"
+            @click="library.refresh(chatSpace)"
+          >
+            刷新文件库
+          </button>
+        </div>
+        <div
+          v-if="!workingFiles.length && (!pdfMode || !savedNotOpen.length)"
+          class="no-files"
+        >
           <AppIcon name="files" /><b>暂无文件</b>
           <p>从电脑添加文件，或拖到工作区。</p>
         </div>
@@ -578,12 +690,26 @@ async function openResult() {
             <AppIcon :name="sourceInfo.icon" />
             <span
               ><strong>{{ entry.name }}</strong
-              ><small>{{
-                entry.size < 1024 * 1024
-                  ? (entry.size / 1024).toFixed(1) + " KiB"
-                  : (entry.size / 1024 / 1024).toFixed(2) + " MiB"
-              }}</small></span
+              ><small
+                >{{ sizeLabel(entry.size)
+                }}<template v-if="pdfMode">{{
+                  library.saving.has(entry)
+                    ? " · 保存中"
+                    : library.id(entry)
+                      ? " · 已保存"
+                      : " · 未保存"
+                }}</template></small
+              ></span
             >
+          </button>
+          <button
+            v-if="pdfMode && !library.id(entry) && !library.saving.has(entry)"
+            type="button"
+            class="library-save"
+            :aria-label="'保存到文件库：' + entry.name"
+            @click="library.save(entry)"
+          >
+            保存
           </button>
           <button
             class="remove-source"
@@ -596,6 +722,42 @@ async function openResult() {
             <AppIcon name="close" />
           </button>
         </div>
+        <template v-if="pdfMode">
+          <div
+            v-for="entry in savedNotOpen"
+            :key="entry.id"
+            class="source-row saved-source"
+          >
+            <button
+              class="source-item"
+              type="button"
+              :aria-label="'打开已保存 PDF：' + entry.name"
+              :title="entry.name"
+              :disabled="!!openingSaved || (busy && queueTool)"
+              @click="openSaved(entry)"
+            >
+              <AppIcon name="text" />
+              <span
+                ><strong>{{ entry.name }}</strong
+                ><small>{{
+                  openingSaved === entry.id
+                    ? "打开中…"
+                    : sizeLabel(entry.size) + " · 已保存"
+                }}</small></span
+              >
+            </button>
+            <button
+              class="remove-source"
+              type="button"
+              :aria-label="'从文件库删除：' + entry.name"
+              :title="'从文件库删除 ' + entry.name"
+              :disabled="!!openingSaved"
+              @click="deleteSaved(entry)"
+            >
+              <AppIcon name="close" />
+            </button>
+          </div>
+        </template>
       </div>
     </aside>
     <button
@@ -675,7 +837,7 @@ async function openResult() {
             v-if="download && tool !== 'text'"
             class="toolbar-download"
             :href="download.url"
-            :download="download.name"
+            :download="downloadName"
             aria-label="下载当前结果"
             title="下载当前结果"
             ><AppIcon name="download"
@@ -702,12 +864,15 @@ async function openResult() {
           <PdfPreview
             v-else
             v-model:order="organizedPages"
+            v-model:page-edits="pageEdits"
+            v-model:export-name="organizedName"
             :file="previewFile"
             :password="password"
             :selection="selection"
             :organizing="tool === 'organize'"
             :rotation="rotation"
             @order-changed="clear"
+            @reset-editor="resetPageEditor"
             @page-changed="previewPage = $event"
           >
             <template #actions>
@@ -813,6 +978,7 @@ async function openResult() {
               v-model:sources="workingFiles"
               :tool="tool"
               :file="wordTool ? word : file"
+              :page-edits="pageEdits"
               :busy="busy"
               :current-page="previewPage"
               @execute="execute"
@@ -1154,10 +1320,10 @@ async function openResult() {
               v-if="download && tool !== 'text'"
               class="download-card"
               :href="download.url"
-              :download="download.name"
+              :download="downloadName"
               ><span class="download-icon"><AppIcon name="download" /></span
               ><span
-                ><strong>下载处理结果</strong><small>{{ download.name }}</small
+                ><strong>下载处理结果</strong><small>{{ downloadName }}</small
                 ><small v-if="download.note">{{ download.note }}</small></span
               ><AppIcon name="arrow"
             /></a>

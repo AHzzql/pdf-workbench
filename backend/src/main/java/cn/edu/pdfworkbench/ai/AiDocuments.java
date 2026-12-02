@@ -7,6 +7,7 @@ import cn.edu.pdfworkbench.tasks.TaskStore;
 import cn.edu.pdfworkbench.pdf.PdfExecutor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
@@ -41,29 +42,17 @@ public class AiDocuments {
     var known = repository.documents();
     return executor.execute(file, password, "READING", null, Map.of(), (temp, output, result) -> {
       String id = UUID.randomUUID().toString();
-      String hash;
-      try (var input = Files.newInputStream(temp)) {
-        java.security.MessageDigest digest;
-        try { digest = MessageDigest.getInstance("SHA-256"); }
-        catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
-        byte[] b = new byte[8192];
-        for (int n; (n = input.read(b)) != -1; ) digest.update(b, 0, n);
-        hash = HexFormat.of().formatHex(digest.digest());
-      }
+      String hash = sha256(temp);
       var parsed = mapper.readValue(output.toFile(), ParsedReadingDocument.class);
       for (var d : known)
         if (d.hash().equals(hash)
             && d.version().equals(settings.indexVersion())
             && !d.status().equals("DELETING")
             && repository.filesReady(d.id())) return d;
-      String name =
-          Objects.toString(file.getOriginalFilename(), "document.pdf")
-              .replaceAll("[\\\\/\\p{Cntrl}]", "_");
-      if (name.length() > 160) name = name.substring(name.length() - 160);
       var document =
           new Document(
               id,
-              name,
+              fileName(file),
               hash,
               settings.indexVersion(),
               parsed.pages(),
@@ -74,6 +63,46 @@ public class AiDocuments {
       repository.publishDocument(document,temp,parsed.content());
       return document;
     });
+  }
+
+  public synchronized LibraryPdf saveToLibrary(MultipartFile file) throws IOException {
+    if (file.isEmpty() || file.getSize() > 50L * 1024 * 1024)
+      throw new ApiException(413, "FILE_TOO_LARGE", "PDF 文件必须为 1 字节至 50 MiB");
+    if (repository.library().size() >= 20)
+      throw new ApiException(409, "LIBRARY_FULL", "文件库最多保存 20 份 PDF，请先删除不需要的文件");
+    var name = fileName(file);
+    var temp = Files.createTempFile("library-pdf-", ".pdf");
+    try {
+      file.transferTo(temp);
+      try (var input = Files.newInputStream(temp)) {
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf")
+            || !Arrays.equals(input.readNBytes(5), "%PDF-".getBytes(StandardCharsets.US_ASCII)))
+          throw new ApiException(415, "UNSUPPORTED_FORMAT", "请选择有效的 PDF 文件");
+      }
+      var document = new Document(UUID.randomUUID().toString(), name, sha256(temp),
+          LIBRARY_VERSION, 0, false, "LIBRARY", "", System.currentTimeMillis());
+      repository.publishDocument(document, temp, new Content(List.of(), List.of()));
+      return new LibraryPdf(document.id(), name, file.getSize(), document.createdAt());
+    } finally {
+      Files.deleteIfExists(temp);
+    }
+  }
+
+  private static String fileName(MultipartFile file) {
+    var name = Objects.toString(file.getOriginalFilename(), "document.pdf")
+        .replaceAll("[\\\\/\\p{Cntrl}]", "_");
+    return name.length() > 160 ? name.substring(name.length() - 160) : name;
+  }
+
+  private static String sha256(Path path) throws IOException {
+    MessageDigest digest;
+    try { digest = MessageDigest.getInstance("SHA-256"); }
+    catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    try (var input = Files.newInputStream(path)) {
+      byte[] bytes = new byte[8192];
+      for (int n; (n = input.read(bytes)) != -1;) digest.update(bytes, 0, n);
+    }
+    return HexFormat.of().formatHex(digest.digest());
   }
 
   public Content prepare(String id, Consumer<String> progress) throws Exception {
@@ -120,7 +149,9 @@ public class AiDocuments {
 
   public void cleanFiles(String id) throws IOException {
     try {
-      if (!repository.document(id).status().equals("DELETING")) throw new ApiException(409, "DOCUMENT_NOT_DELETING", "文档尚未进入清理状态");
+      var document = repository.document(id);
+      if (!document.status().equals("DELETING")) throw new ApiException(409, "DOCUMENT_NOT_DELETING", "文档尚未进入清理状态");
+      if (LIBRARY_VERSION.equals(document.version())) return;
     } catch (ApiException e) { if (e.status() == 404) return; throw e; }
     retrieval.delete(id);
     Path index = repository.legacyIndexPath(id);

@@ -5,15 +5,16 @@ import {
 } from "../composables/useAccount";
 import { accountCsrf, clearAccountToken } from "./account";
 export const AI_BASE = "/api/v1/pdf/ai";
-export async function aiRequest<T>(
+export async function workspaceFetch(
   path: string,
   method = "GET",
   body?: unknown,
-): Promise<T> {
-  const space = await ensureChatSpace();
+  space?: string,
+): Promise<Response> {
+  space ??= await ensureChatSpace();
   const csrf = method !== "GET" ? await accountCsrf() : {};
   if (space !== chatSpace.value) throw new Error("聊天空间已切换");
-  const response = await fetch(AI_BASE + path, {
+  const response = await fetch(path, {
     method,
     headers: {
       "X-Chat-Space": space,
@@ -42,6 +43,26 @@ export async function aiRequest<T>(
       await useAccount().refresh();
     throw new Error(error.message || `请求失败（${response.status}）`);
   }
+  return response;
+}
+export async function aiRequest<T>(
+  path: string,
+  method = "GET",
+  body?: unknown,
+): Promise<T> {
+  const response = await workspaceFetch(AI_BASE + path, method, body);
   const text = await response.text();
   return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+
+export async function documentFile(id: string, name: string, space: string) {
+  const response = await workspaceFetch(
+    `${AI_BASE}/documents/${id}/file`,
+    "GET",
+    undefined,
+    space,
+  );
+  const blob = await response.blob();
+  if (space !== chatSpace.value) throw new Error("聊天空间已切换");
+  return new File([blob], name, { type: "application/pdf" });
 }

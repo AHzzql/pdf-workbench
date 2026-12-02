@@ -233,7 +233,8 @@ class PdfApiTest {
         .fieldNames()
         .forEachRemaining(
             p -> {
-              if (p.startsWith("/api/v1/pdf/") && !p.startsWith("/api/v1/pdf/ai/"))
+              if (p.startsWith("/api/v1/pdf/") && !p.startsWith("/api/v1/pdf/ai/")
+                  && !p.equals("/api/v1/pdf/library"))
                 originalPaths.add(p);
             });
     assertEquals(19, originalPaths.size());

@@ -42,6 +42,15 @@ const paths: Record<string, string> = {
   send: "M12 20V4 M6 10l6-6 6 6",
   close: "M6 6l12 12 M6 18L18 6",
   download: "M12 3v13 M7 11l5 5 5-5 M4 17v4h16v-4",
+  sound: "M3 9h4l5-4v14l-5-4H3z M16 9a4 4 0 0 1 0 6 M19 6a8 8 0 0 1 0 12",
+  mute: "M3 9h4l5-4v14l-5-4H3z M16 9l5 6 M21 9l-5 6",
+  eye: "M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+  pencil: "M4 16l11-11 4 4L8 20H4z M13 7l4 4",
+  undo: "M4 5v6h6 M4 11a8 8 0 1 1 2 8",
+  redo: "M20 5v6h-6 M20 11a8 8 0 1 0-2 8",
+  duplicate: "M15 7V4H4v12h3 M8 8h12v12H8z M11 14h6 M14 11v6",
+  trash: "M4 6h16 M9 6V3h6v3 M6 6l1 15h10l1-15 M10 10v7 M14 10v7",
+  "select-all": "M4 8V4h4 M16 4h4v4 M20 16v4h-4 M8 20H4v-4 M8 8h8v8H8z",
 };
 </script>
 <template>

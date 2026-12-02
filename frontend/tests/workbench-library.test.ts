@@ -10,9 +10,25 @@ vi.mock("../src/components/PdfPreview.vue", () => ({
 afterEach(() => vi.unstubAllGlobals());
 
 it("跨工具保留已打开的 PDF，改变预览不改变合并顺序", async () => {
-  vi.stubGlobal("fetch", async () =>
-    Response.json({ authenticated: false, user: null, workspaceId: "guest" }),
-  );
+  vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
+    if (url.endsWith("/library")) {
+      if (options.method !== "POST") return Response.json([]);
+      const file = (options.body as FormData).get("file") as File;
+      return Response.json({
+        id: file.name,
+        name: file.name,
+        size: file.size,
+        createdAt: 1,
+      });
+    }
+    if (url.endsWith("/csrf"))
+      return Response.json({ headerName: "X-CSRF-TOKEN", token: "test" });
+    return Response.json({
+      authenticated: false,
+      user: null,
+      workspaceId: "guest",
+    });
+  });
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [{ path: "/:tool", component: WorkbenchView }],

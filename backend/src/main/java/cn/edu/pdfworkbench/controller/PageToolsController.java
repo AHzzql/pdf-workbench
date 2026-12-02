@@ -39,10 +39,12 @@ public class PageToolsController {
   }
 
   @PostMapping(value = "/pages/organize", produces = "application/pdf")
-  @Operation(summary = "按给定顺序保留页面，并顺时针旋转所保留的页")
+  @Operation(summary = "按指定顺序保留、复制或旋转页面")
   public void organize(@RequestPart MultipartFile file, @RequestParam String pages,
-      @RequestParam(defaultValue = "0") int rotation, HttpServletResponse response) throws IOException {
-    service.organize(file, pages, rotation, response);
+      @RequestParam(defaultValue = "0") int rotation,
+      @io.swagger.v3.oas.annotations.Parameter(description = "可选的缩略图编辑顺序，例如 2@90,2@0,1@270；每项为原页码@顺时针角度")
+      @RequestParam(required = false) String pageEdits, HttpServletResponse response) throws IOException {
+    service.organize(file, pages, rotation, pageEdits, response);
   }
 
   @PostMapping(value = "/convert/pdf-to-images", produces = "application/zip")

@@ -17,7 +17,7 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import PdfPage from "./PdfPage.vue";
 import PageOrganizer from "./PageOrganizer.vue";
 import AppIcon from "./AppIcon.vue";
-import type { Selection } from "../types/pdf";
+import type { EditablePage, Selection } from "../types/pdf";
 GlobalWorkerOptions.workerSrc = workerUrl;
 const props = defineProps<{
   file: File | null;
@@ -27,7 +27,15 @@ const props = defineProps<{
   rotation?: number;
 }>();
 const order = defineModel<string>("order", { default: "" });
-const emit = defineEmits<{ pageChanged: [page: number]; orderChanged: [] }>();
+const pageEdits = defineModel<EditablePage[] | null>("pageEdits", {
+  default: null,
+});
+const exportName = defineModel<string>("exportName", { default: "" });
+const emit = defineEmits<{
+  pageChanged: [page: number];
+  orderChanged: [];
+  resetEditor: [fullOrder: string];
+}>();
 const page = ref(1),
   total = ref(0),
   zoomSetting = ref("fit"),
@@ -77,8 +85,8 @@ async function changeZoom(setting: string) {
   await nextTick();
   navigate(current);
 }
-function changeOrder(value: string) {
-  order.value = value;
+function changeOrder(value: EditablePage[] | null) {
+  pageEdits.value = value;
   emit("orderChanged");
 }
 function scrolled() {
@@ -174,7 +182,11 @@ onBeforeUnmount(destroy);
     :pdf="document"
     :order="order"
     :rotation="rotation ?? 0"
+    :edits="pageEdits"
+    :name="exportName || file?.name || 'PDF'"
     @change="changeOrder"
+    @reset="emit('resetEditor', '1-' + total)"
+    @rename="exportName = $event"
   />
   <template v-else>
     <div class="preview-toolbar">

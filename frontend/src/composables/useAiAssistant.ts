@@ -1,6 +1,6 @@
 import { chatSpace, ensureChatSpace } from "./useAccount";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { AI_BASE, aiRequest } from "../api/ai";
+import { AI_BASE, aiRequest, documentFile } from "../api/ai";
 import type {
   AiDocument,
   AiMessage,
@@ -166,8 +166,8 @@ export function useAiAssistant(
   );
   watch(
     () => props.file,
-    () => {
-      if (!restoring) {
+    (file) => {
+      if (!restoring && (file || autoWelcome)) {
         autoWelcome = true;
         reset();
         if (opened.value && configured.value === true) void startWelcome();
@@ -196,6 +196,7 @@ export function useAiAssistant(
   }
   async function restore(c: Conversation) {
     const current = ++revision;
+    const space = chatSpace.value;
     disconnect();
     busy.value = true;
     error.value = "";
@@ -205,19 +206,16 @@ export function useAiAssistant(
         aiRequest<AiMessage[]>(`/conversations/${c.id}/messages`),
         aiRequest<Chapter[]>(`/documents/${c.documentId}/chapters`),
       ]);
-      const response = await fetch(`${AI_BASE}/documents/${doc.id}/file`, {
-        cache: "no-store",
-        headers: { "X-Chat-Space": chatSpace.value },
-      });
-      if (!response.ok) throw new Error("关联 PDF 无法读取");
-      const blob = await response.blob();
+      const file = await documentFile(doc.id, doc.name, space);
       if (current !== revision) return;
       restoring = true;
-      emit("restore", new File([blob], doc.name, { type: "application/pdf" }));
+      emit("restore", file);
       await nextTick();
       restoring = false;
+      if (current !== revision) return;
       document.value = doc;
       conversation.value = c;
+      autoWelcome = true;
       messages.value = list;
       chapters.value = outline;
       activeCitation.value = null;

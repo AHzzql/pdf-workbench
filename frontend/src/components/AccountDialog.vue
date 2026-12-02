@@ -157,7 +157,7 @@ async function logout() {
         {{
           user
             ? "管理账户资料，聊天记录随账户独立保存。"
-            : "登录后保存独立聊天记录，也可以继续以游客使用。"
+            : "登录后可恢复此账户的 PDF 文件库和 AI 对话，也可以继续以游客使用。"
         }}
       </p>
       <div v-if="user" class="account-tabs" aria-label="账户设置">

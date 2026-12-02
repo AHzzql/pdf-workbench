@@ -24,7 +24,7 @@ public class AccountSecurityConfig {
   SecurityFilterChain accounts(
       HttpSecurity http, AccountService service, AiRepository repository, ObjectMapper json, SessionAccess sessions)
       throws Exception {
-    http.securityMatcher("/api/v1/account/**", "/api/v1/pdf/ai/**")
+    http.securityMatcher("/api/v1/account/**", "/api/v1/pdf/ai/**", "/api/v1/pdf/library")
         .authorizeHttpRequests(
             a ->
                 a.requestMatchers("/api/v1/account/profile", "/api/v1/account/password")

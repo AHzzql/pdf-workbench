@@ -174,6 +174,19 @@ public class AiRepository {
             (r, n) -> read(r.getString(1), Document.class), owner());
   }
 
+  public List<LibraryPdf> library() {
+    requireAccess();
+    return database.query(
+        "SELECT d.payload, f.pdf_bytes FROM ai_documents d JOIN document_files f"
+            + " ON f.workspace_id=d.workspace_id AND f.document_id=d.id AND f.state='READY'"
+            + " WHERE d.workspace_id=?::uuid AND d.payload->>'status'='LIBRARY'"
+            + " ORDER BY (d.payload->>'createdAt')::bigint DESC,d.id",
+        (row, n) -> {
+          var doc = read(row.getString(1), Document.class);
+          return new LibraryPdf(doc.id(), doc.name(), row.getLong(2), doc.createdAt());
+        }, owner());
+  }
+
   public List<Conversation> conversations() {
     return database.query(
             "SELECT payload FROM ai_conversations WHERE workspace_id=?::uuid ORDER BY updated DESC,id",
@@ -298,8 +311,11 @@ public class AiRepository {
 
   public Conversation createConversation(Conversation value) {
     return transactions.execute(status -> {
-      if (lockDocument(value.documentId()).status().equals("DELETING"))
+      var document = lockDocument(value.documentId());
+      if (document.status().equals("DELETING"))
         throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
+      if (LIBRARY_VERSION.equals(document.version()))
+        throw new ApiException(422, "READING_NOT_PREPARED", "请先将 PDF 载入智能助手");
       save(value);
       return value;
     });

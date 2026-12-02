@@ -1,13 +1,27 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 const fixture = path.resolve("../backend/target/verification/api-sample.pdf");
-test("游客默认与账户闭环保留当前 PDF 和提取结果", async ({ page }) => {
+test("游客开箱可用，账户闭环切换文件库并恢复本账户 PDF", async ({
+  page,
+  browser,
+}) => {
   await page.goto("/");
-  await expect(
-    page.getByRole("button", { name: "登录", exact: true }),
-  ).toBeVisible();
+  const login = page.getByRole("button", { name: "登录", exact: true });
+  const saved = page.getByRole("button", {
+    name: "打开已保存 PDF：api-sample.pdf",
+  });
+  await expect(login).toBeVisible();
+  await expect(login.locator("span")).toBeVisible();
+  expect((await login.boundingBox())!.y).toBeLessThan(48);
   await expect(page.locator(".account-dialog")).not.toBeVisible();
   await page.getByLabel("选择 PDF 文件").setInputFiles(fixture);
+  await page.getByRole("button", { name: "提取文本", exact: true }).click();
+  await expect(page.locator(".extracted-text")).toContainText("Alpha");
+  await expect(
+    page.locator('.source-item[title="api-sample.pdf"]'),
+  ).toContainText("已保存");
+  await page.reload();
+  await saved.click();
   await page.getByRole("button", { name: "提取文本", exact: true }).click();
   await expect(page.locator(".extracted-text")).toContainText("Alpha");
   await page.getByRole("button", { name: "登录", exact: true }).click();
@@ -32,7 +46,14 @@ test("游客默认与账户闭环保留当前 PDF 和提取结果", async ({ pag
   await page.locator("dialog .account-primary").click();
   await expect(page.locator(".account-dialog")).not.toBeVisible();
   await expect(page.locator(".account-entry")).toContainText("账户甲");
-  await expect(page.locator(".extracted-text")).toContainText("Alpha");
+  await expect(page.locator(".extracted-text")).toHaveCount(0);
+  await expect(
+    page.locator('.source-item[title="api-sample.pdf"]'),
+  ).toHaveCount(0);
+  await page.getByLabel("选择 PDF 文件").setInputFiles(fixture);
+  await expect(
+    page.locator('.source-item[title="api-sample.pdf"]'),
+  ).toContainText("已保存");
   await page.getByRole("button", { name: "账户设置" }).click();
   await page.locator("dialog [name=displayName]").fill("独立昵称");
   await page.locator("dialog .account-primary").click();
@@ -44,7 +65,7 @@ test("游客默认与账户闭环保留当前 PDF 和提取结果", async ({ pag
   await page.getByRole("button", { name: "关闭账户面板" }).click();
   await page.reload();
   await expect(page.locator(".account-entry")).toContainText("独立昵称");
-  await page.getByLabel("选择 PDF 文件").setInputFiles(fixture);
+  await saved.click();
   await page.getByRole("button", { name: "提取文本", exact: true }).click();
   await expect(page.locator(".extracted-text")).toContainText("Alpha");
   await page.getByRole("button", { name: "账户设置" }).click();
@@ -63,17 +84,36 @@ test("游客默认与账户闭环保留当前 PDF 和提取结果", async ({ pag
     "密码已更新",
   );
   await expect(page.locator(".account-entry")).toContainText("登录");
-  await expect(page.locator(".extracted-text")).toContainText("Alpha");
+  await expect(page.locator(".extracted-text")).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
   await page.locator("dialog [name=email]").fill(email);
   await page
     .locator("dialog [name=password]")
     .fill("changed-example-password-2026");
   await page.locator("dialog .account-primary").click();
   await expect(page.locator(".account-entry")).toContainText("独立昵称");
+  await expect(saved).toBeVisible();
+  const other = await browser.newContext();
+  try {
+    const otherPage = await other.newPage();
+    await otherPage.goto(new URL("/", page.url()).href);
+    await otherPage.getByRole("button", { name: "登录", exact: true }).click();
+    await otherPage.locator("dialog [name=email]").fill(email);
+    await otherPage
+      .locator("dialog [name=password]")
+      .fill("changed-example-password-2026");
+    await otherPage.locator("dialog .account-primary").click();
+    await expect(
+      otherPage.getByRole("button", { name: "打开已保存 PDF：api-sample.pdf" }),
+    ).toBeVisible();
+  } finally {
+    await other.close();
+  }
   await page.getByRole("button", { name: "账户设置" }).click();
   await page.getByRole("button", { name: "退出登录", exact: true }).click();
   await expect(page.locator(".account-dialog")).not.toBeVisible();
-  await expect(page.locator(".extracted-text")).toContainText("Alpha");
+  await expect(page.locator(".extracted-text")).toHaveCount(0);
+  await expect(saved).toHaveCount(0);
 });
 test("账户服务故障不阻断游客，入口和弹窗适配各宽度", async ({ page }) => {
   await page.route("**/api/v1/account/session", (route) =>
@@ -89,6 +129,9 @@ test("账户服务故障不阻断游客，入口和弹窗适配各宽度", async
   await expect(page.locator(".extracted-text")).toContainText("Alpha");
   for (const width of [320, 390, 768, 960, 1440, 1920]) {
     await page.setViewportSize({ width, height: 1000 });
+    await expect(
+      page.getByRole("button", { name: "登录", exact: true }).locator("span"),
+    ).toBeVisible();
     await page.getByRole("button", { name: "登录", exact: true }).click();
     await expect(page.locator(".account-dialog")).toBeVisible();
     const layout = await page.evaluate(() => ({
