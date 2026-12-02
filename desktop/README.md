@@ -1,11 +1,19 @@
 # Paperwork Windows 桌面端
 
-已启动新版服务的本机，可双击构建产物 `Paperwork-Desktop.lnk`，直接在 Edge 应用窗口打开工作台。此快捷方式只适用于生成它的电脑，浏览器配置保存在输出目录的 `Paperwork-Local-Data`。
+运行 `Paperwork-Windows-x64-2.0.0-Setup.exe` 安装，或将同版本便携 ZIP 完整解压到一个单独目录，再双击 `Paperwork.exe`。安装版与便携版均打包独立桌面窗口、Chromium 运行时和工作台资源，不依赖 Edge、Chrome 或 WebView2。不要只复制单个 EXE。
 
-双击 Windows x64 版 EXE，或解压便携 ZIP 后双击其中的 `Paperwork.exe`。启动器使用已安装的 Microsoft Edge 应用窗口，Edge 无法启动时尝试 Chrome；不依赖旧版内嵌 WebView2 控件，也不需要随 EXE 复制 DLL。
+桌面端连接 `127.0.0.1:5182` 上的新版服务，复用现有 PDF/Word 处理、账户、文件库和 AI。有连接问题时，在桌面端提示重试或退出；不会切换到原版服务或外部浏览器。安装包不包含业务后台、容器或服务凭据。
 
-启动器先确认本机 `http://127.0.0.1:5182` 上的新版服务可用，再打开专用工作台窗口。页面、PDF/Word 转换、账号和 AI 复用该服务。服务未就绪时显示地址和重试按钮；浏览器应用窗口无法打开时可手动使用默认浏览器。
+首次进入为游客。桌面端的本地设置和会话保存在当前 Windows 用户的 Paperwork 应用目录，不与旧版桌面壳或浏览器共享。登录新版的同一账户后，复用该账户的文件库与 AI 对话；游客空间不自动合并。便携版使用相同的应用数据目录。
 
-将 EXE 放在可写目录。桌面应用窗口的独立配置保存在 EXE 同目录的 `Paperwork-Data`，不读取普通浏览器或旧版 WebView2 会话。默认进入游客模式；登录同一账户后可以恢复该账户的文件库和 AI 对话。便携包不包含后台、容器或运行凭据。
+## 构建
 
-在项目根目录执行 `pwsh -File desktop/build-windows.ps1` 生成带版本号的 EXE、便携 ZIP 和 SHA-256 校验文件。构建使用 Windows 的 .NET Framework C# 编译器。
+在项目根目录执行：
+
+```powershell
+npm --prefix frontend ci
+npm --prefix desktop ci
+pwsh -File desktop/build-windows.ps1
+```
+
+生成目录为 `output/desktop/<版本>/`，包含 Windows x64 安装包、完整便携 ZIP 及 SHA-256 校验文件。桌面资源来自当次构建的 `frontend/dist`；服务地址和路由不改变 Web 版部署。

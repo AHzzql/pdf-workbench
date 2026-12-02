@@ -1,0 +1,42 @@
+{
+  "name": "paperwork-desktop",
+  "productName": "Paperwork",
+  "version": "2.0.0",
+  "description": "Paperwork PDF and Word workbench for Windows",
+  "private": true,
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package:windows": "electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.6.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "cn.edu.pdfworkbench.desktop",
+    "artifactName": "Paperwork-Windows-${arch}-${version}.${ext}",
+    "directories": {
+      "output": "../output/desktop/${version}"
+    },
+    "files": ["main.cjs", "package.json"],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "renderer"
+      }
+    ],
+    "win": {
+      "target": ["nsis", "zip"],
+      "executableName": "Paperwork"
+    },
+    "nsis": {
+      "artifactName": "Paperwork-Windows-${arch}-${version}-Setup.${ext}",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false,
+      "shortcutName": "Paperwork"
+    }
+  }
+}
