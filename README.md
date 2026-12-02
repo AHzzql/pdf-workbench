@@ -134,7 +134,7 @@ npm --prefix frontend test
 npm --prefix frontend run test:gateway
 ```
 
-浏览器测试连接已经启动的 Docker Compose 环境。
+`test:gateway` 连接新版的 5182 端口，使用独立工作台数据。
 
 ## 配置
 
