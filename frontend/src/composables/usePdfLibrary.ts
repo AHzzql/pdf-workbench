@@ -2,7 +2,7 @@ import { ref, shallowReactive, shallowRef, watch } from "vue";
 import { AI_BASE, documentFile, workspaceFetch } from "../api/ai";
 import { chatSpace, ensureChatSpace } from "./useAccount";
 
-const path = "/api/v1/pdf/library";
+const path = `${AI_BASE}/library`;
 export interface LibraryPdf {
   id: string;
   name: string;

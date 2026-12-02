@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 @RestController
-@RequestMapping("/api/v1/pdf/library")
+@RequestMapping("/api/v1/pdf/ai/library")
 @Tag(name = "PDF 文件库")
 @ConditionalOnWebApplication
 public class PdfLibraryController {

@@ -40,7 +40,7 @@ async function start(tool: "text" | "tables", ...replies: Response[]) {
       });
     if (url === "/api/v1/account/csrf")
       return Response.json({ headerName: "X-CSRF-TOKEN", token: "test" });
-    if (url === "/api/v1/pdf/library") {
+    if (url === "/api/v1/pdf/ai/library") {
       if (options.method !== "POST") return Response.json([]);
       const file = (options.body as FormData).get("file") as File;
       return Response.json({

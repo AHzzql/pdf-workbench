@@ -29,7 +29,6 @@ public class OpenApiConfig {
                         .forEach(
                             operation -> {
                               if (url.startsWith("/api/v1/pdf/ai/")
-                                  || url.equals("/api/v1/pdf/library")
                                   || url.startsWith("/api/v1/account/")) {
                                 var errorSchema =
                                     new ObjectSchema()
