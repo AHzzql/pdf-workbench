@@ -1,117 +1,114 @@
 using System;
+using System.ComponentModel;
 using System.Diagnostics;
-using System.Drawing;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using Microsoft.Web.WebView2.Core;
-using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("Paperwork Desktop")]
 [assembly: AssemblyProduct("Paperwork")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.1.1.0")]
+[assembly: AssemblyFileVersion("1.1.1.0")]
 
-internal sealed class PaperworkWindow : Form
+internal static class PaperworkLauncher
 {
+    private const string Title = "Paperwork · PDF 工作台";
     private static readonly Uri Workbench = new Uri("http://127.0.0.1:5182/#/text");
-    private readonly WebView2 view = new WebView2 { Dock = DockStyle.Fill };
-    private readonly TableLayoutPanel cover = new TableLayoutPanel { Dock = DockStyle.Fill, BackColor = Color.White };
-    private readonly Label message = new Label { AutoSize = true, MaximumSize = new Size(540, 0), Margin = new Padding(0, 0, 0, 14) };
-    private readonly Button retry = new Button { Text = "重试连接", AutoSize = true, Visible = false };
-    private bool starting;
-
-    internal PaperworkWindow()
-    {
-        Text = "Paperwork · PDF 工作台";
-        StartPosition = FormStartPosition.CenterScreen;
-        MinimumSize = new Size(760, 520);
-        ClientSize = new Size(1280, 820);
-        AutoScaleMode = AutoScaleMode.Dpi;
-
-        var block = new FlowLayoutPanel {
-            Anchor = AnchorStyles.None, AutoSize = true, FlowDirection = FlowDirection.TopDown,
-            WrapContents = false, Padding = new Padding(20)
-        };
-        cover.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        cover.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        cover.Controls.Add(block, 0, 0);
-        block.Controls.Add(message);
-        block.Controls.Add(retry);
-        Controls.Add(view);
-        Controls.Add(cover);
-        cover.BringToFront();
-        Shown += async (sender, e) => await OpenWorkbench();
-        retry.Click += async (sender, e) => await OpenWorkbench();
-    }
-
-    private async Task OpenWorkbench()
-    {
-        if (starting) return;
-        starting = true;
-        ShowCover("正在连接 Paperwork 新版工作台…", false);
-        try
-        {
-            if (view.CoreWebView2 == null)
-            {
-                var profile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Paperwork", "Desktop", "WebView2");
-                var environment = await CoreWebView2Environment.CreateAsync(null, profile);
-                await view.EnsureCoreWebView2Async(environment);
-                view.CoreWebView2.Settings.IsWebMessageEnabled = false;
-                view.CoreWebView2.Settings.AreHostObjectsAllowed = false;
-                view.CoreWebView2.NavigationStarting += (sender, e) => { e.Cancel = !SameOrigin(e.Uri); };
-                view.CoreWebView2.NavigationCompleted += (sender, e) => {
-                    if (e.IsSuccess && (e.HttpStatusCode == 0 || e.HttpStatusCode < 400))
-                    {
-                        cover.Visible = false;
-                        view.Focus();
-                    }
-                    else ShowCover("无法连接新版工作台（127.0.0.1:5182）。请先启动新版服务，再重试。", true);
-                };
-                view.CoreWebView2.NewWindowRequested += OpenLink;
-            }
-            view.CoreWebView2.Navigate(Workbench.AbsoluteUri);
-        }
-        catch (WebView2RuntimeNotFoundException)
-        {
-            ShowCover("此电脑未安装 Microsoft Edge WebView2 Runtime。安装后可重试。", true);
-        }
-        catch (Exception exception)
-        {
-            ShowCover("无法打开桌面工作台（" + exception.GetType().Name + "）。", true);
-        }
-        finally { starting = false; }
-    }
-
-    private void ShowCover(string text, bool retryAvailable)
-    {
-        message.Text = text;
-        retry.Visible = retryAvailable;
-        cover.Visible = true;
-        cover.BringToFront();
-    }
-
-    private static bool SameOrigin(string value)
-    {
-        Uri target;
-        return Uri.TryCreate(value, UriKind.Absolute, out target)
-            && target.Scheme == Workbench.Scheme && target.Host == Workbench.Host && target.Port == Workbench.Port
-            && target.UserInfo.Length == 0;
-    }
-
-    private static void OpenLink(object sender, CoreWebView2NewWindowRequestedEventArgs e)
-    {
-        e.Handled = true;
-        if (e.IsUserInitiated && SameOrigin(e.Uri))
-            Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true });
-    }
+    private static readonly Uri SessionEndpoint = new Uri(Workbench, "/api/v1/account/session");
 
     [STAThread]
-    private static void Main()
+    private static int Main()
     {
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PaperworkWindow());
+        string error;
+        while (!CheckService(out error))
+        {
+            if (MessageBox.Show(error, Title, MessageBoxButtons.RetryCancel, MessageBoxIcon.Warning)
+                != DialogResult.Retry) return 1;
+        }
+
+        var data = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Paperwork-Data");
+        try { Directory.CreateDirectory(data); }
+        catch (UnauthorizedAccessException)
+        {
+            MessageBox.Show("请将 Paperwork.exe 放在可写目录（例如桌面）后再打开。", Title,
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return 2;
+        }
+
+        if (OpenAppWindow(data)) return 0;
+
+        if (MessageBox.Show("新版服务已就绪，但无法打开 Edge 或 Chrome 的应用窗口。是否使用默认浏览器？",
+            Title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return 2;
+        try
+        {
+            Process.Start(new ProcessStartInfo(Workbench.AbsoluteUri) { UseShellExecute = true });
+            return 0;
+        }
+        catch (Win32Exception)
+        {
+            MessageBox.Show("请在浏览器地址栏打开 http://127.0.0.1:5182。", Title,
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 2;
+        }
+    }
+
+    private static bool CheckService(out string error)
+    {
+        error = "无法连接本机新版服务（127.0.0.1:5182）。启动服务后，点击重试。";
+        try
+        {
+            using (var client = new HttpClient(new HttpClientHandler {
+                AllowAutoRedirect = false, UseProxy = false, UseCookies = false
+            }) { Timeout = TimeSpan.FromSeconds(5) })
+            using (var response = client.GetAsync(SessionEndpoint).GetAwaiter().GetResult())
+            {
+                var type = response.Content.Headers.ContentType;
+                if (response.StatusCode == HttpStatusCode.OK && type != null
+                    && type.MediaType == "application/json") return true;
+                error = "新版服务尚未就绪（HTTP " + (int)response.StatusCode
+                    + "）。请确认 Paperwork 新版运行在 127.0.0.1:5182。";
+            }
+        }
+        catch (HttpRequestException) { }
+        catch (TaskCanceledException) { }
+        return false;
+    }
+
+    private static bool OpenAppWindow(string data)
+    {
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        var roots = new[] {
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            local
+        };
+        var candidates = new[] {
+            new { Profile = "EdgeApp", RelativePath = @"Microsoft\Edge\Application\msedge.exe" },
+            new { Profile = "ChromeApp", RelativePath = @"Google\Chrome\Application\chrome.exe" }
+        };
+        foreach (var candidate in candidates)
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrEmpty(root)) continue;
+            var executable = Path.Combine(root, candidate.RelativePath);
+            if (!File.Exists(executable)) continue;
+            var profile = Path.Combine(data, candidate.Profile);
+            var arguments = "--app=\"" + Workbench.AbsoluteUri + "\" --user-data-dir=\""
+                + profile + "\" --no-first-run --no-default-browser-check";
+            try
+            {
+                using (var process = Process.Start(new ProcessStartInfo(executable, arguments) { UseShellExecute = true }))
+                {
+                    if (process == null) continue;
+                    // An existing browser instance can accept the request and return zero.
+                    if (!process.WaitForExit(750) || process.ExitCode == 0) return true;
+                }
+            }
+            catch (Win32Exception) { /* Try the next installed browser. */ }
+        }
+        return false;
     }
 }
