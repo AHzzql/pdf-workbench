@@ -3,6 +3,8 @@ package cn.edu.pdfworkbench.pdf;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 
 public final class PdfProcessFixture {
   public static void main(String[] arguments) throws Exception {
@@ -20,6 +22,17 @@ public final class PdfProcessFixture {
         try (var output = Files.newOutputStream(Path.of("output.bin"))) {
           for (int i = 0; i < 1000; i++) { output.write(new byte[8192]); output.flush(); Thread.sleep(2); }
         }
+      }
+      case "transient-locks" -> {
+        var profile = Files.createDirectory(Path.of("office-profile"));
+        var locks = IntStream.range(0, 128)
+            .mapToObj(i -> profile.resolve(".lock-" + i)).toList();
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        do {
+          for (Path lock : locks) Files.createFile(lock);
+          for (Path lock : locks) Files.delete(lock);
+        } while (System.nanoTime() < deadline);
+        Files.writeString(Path.of("result.txt"), "done");
       }
       case "memory" -> {
         var buffers = new ArrayList<byte[]>();

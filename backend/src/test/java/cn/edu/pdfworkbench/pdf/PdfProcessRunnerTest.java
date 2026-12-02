@@ -78,6 +78,15 @@ class PdfProcessRunnerTest {
     }
   }
 
+  @Test void acceptsTemporaryProfileFilesAndContinuesProcessing() throws Exception {
+    try (var runner = new PdfProcessRunner()) {
+      runner.run(command("transient-locks"), directory, request(), Duration.ofSeconds(10), 10000);
+      assertEquals("done", Files.readString(directory.resolve("result.txt")));
+      runner.run(command("echo"), directory, request(), Duration.ofSeconds(10), 10000);
+      assertEquals("24:true", Files.readString(directory.resolve("result.txt")));
+    }
+  }
+
   @Test void childHeapFailureDoesNotPreventAnotherRequest() throws Exception {
     try (var runner = new PdfProcessRunner()) {
       var error = assertThrows(ApiException.class, () -> runner.run(command("memory"), directory, request(), Duration.ofSeconds(10), 10000));

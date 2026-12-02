@@ -2,10 +2,11 @@ package cn.edu.pdfworkbench.pdf;
 
 import cn.edu.pdfworkbench.exception.ApiException;
 import java.io.IOException;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.*;
@@ -91,24 +92,37 @@ public final class PdfProcessRunner implements AutoCloseable {
   }
 
   private static void checkWorkspace(Path directory, long limit) throws IOException {
-    long total = 0;
-    int count = 0;
-    try (var paths = Files.walk(directory)) {
-      var iterator = paths.iterator();
-      while (iterator.hasNext()) {
-        Path path = iterator.next();
-        if (++count > MAX_WORKSPACE_FILES) throw workspaceLimit();
-        BasicFileAttributes attributes;
-        try { attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS); }
-        catch (NoSuchFileException removed) { continue; }
-        if (attributes.isSymbolicLink() || attributes.isOther()) throw workspaceLimit();
-        if (attributes.isRegularFile()) {
-          long size = attributes.size();
-          if (size > limit - total) throw workspaceLimit();
-          total += size;
+    try {
+      Files.walkFileTree(directory, new SimpleFileVisitor<>() {
+        private long total;
+        private int count;
+
+        @Override public FileVisitResult preVisitDirectory(Path path, BasicFileAttributes attributes) {
+          return inspect(attributes);
         }
-      }
-    } catch (IOException | java.io.UncheckedIOException failure) {
+
+        @Override public FileVisitResult visitFile(Path path, BasicFileAttributes attributes) {
+          return inspect(attributes);
+        }
+
+        @Override public FileVisitResult visitFileFailed(Path path, IOException failure) throws IOException {
+          // Writer removes its profile lock while the job is still running.
+          if (!path.equals(directory) && failure instanceof NoSuchFileException) return FileVisitResult.CONTINUE;
+          throw failure;
+        }
+
+        private FileVisitResult inspect(BasicFileAttributes attributes) {
+          if (++count > MAX_WORKSPACE_FILES || attributes.isSymbolicLink() || attributes.isOther())
+            throw workspaceLimit();
+          if (attributes.isRegularFile()) {
+            long size = attributes.size();
+            if (size > limit - total) throw workspaceLimit();
+            total += size;
+          }
+          return FileVisitResult.CONTINUE;
+        }
+      });
+    } catch (IOException failure) {
       throw new ApiException(500, "PDF_WORKSPACE_UNAVAILABLE", "PDF 处理工作目录无法读取");
     }
   }
