@@ -13,9 +13,16 @@ COPY backend/src ./src
 RUN mvn -q -DskipTests package
 
 FROM eclipse-temurin:21-jre-jammy AS app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl \
-    && rm -rf /var/lib/apt/lists/*
+ARG WITH_WORD_CONVERSION=false
+RUN set -eu; \
+    apt-get update; \
+    if [ "$WITH_WORD_CONVERSION" = true ]; then \
+        set -- libreoffice-writer fonts-noto-cjk fonts-crosextra-carlito fonts-liberation; \
+    else \
+        set --; \
+    fi; \
+    apt-get install -y --no-install-recommends curl "$@"; \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=backend-build /build/backend/target/pdf-workbench-1.1.0.jar app.jar
 EXPOSE 8080

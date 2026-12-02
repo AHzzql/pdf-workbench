@@ -25,7 +25,7 @@ public final class PdfChild {
   private final Path output;
   private PdfChild(Path directory,PdfJobRequest request) {
     this.directory=directory; this.request=request;
-    input=directory.resolve("input.pdf"); output=directory.resolve("output.bin");
+    input=directory.resolve(request.operation().equals("WORD_TO_PDF")?"input.docx":"input.pdf"); output=directory.resolve("output.bin");
   }
   public static int run(InputStream input,Path directory) {
     var mapper=mapper();
@@ -64,6 +64,8 @@ public final class PdfChild {
   private String string(String name) { var value=field(name); return value.isNull()||value.isMissingNode()?null:value.asText(); }
   private PdfJobResult execute() throws IOException {
     String password=request.password();
+    if(request.operation().equals("WORD_TO_PDF"))
+      return copy(WordConversionUtils.wordToPdf(input,request.maxPages()),"application/pdf","word-converted.pdf");
     if(Set.of("MERGE","IMAGES_TO_PDF").contains(request.operation())) {
       int count=field("count").intValue();
       List<Path> sources=java.util.stream.IntStream.range(0,count)
@@ -102,6 +104,10 @@ public final class PdfChild {
     } catch(InvalidPasswordException e) { throw PdfProcessingException.password(password,e); }
     return switch(request.operation()) {
       case "TEXT" -> json(PdfTextUtils.extract(input,password,options(TextOptions.class)));
+      case "PDF_TO_WORD" -> {
+        try(var stream=bounded()) { WordConversionUtils.pdfToWord(input,password,string("pages"),stream); }
+        yield success(WordConversionUtils.DOCX_MIME,"pdf-converted.docx");
+      }
       case "SEARCH" -> json(PdfTextUtils.search(input,password,options(SearchOptions.class)));
       case "INFO" -> json(PdfInfoUtils.read(input,password));
       case "TABLES" -> {

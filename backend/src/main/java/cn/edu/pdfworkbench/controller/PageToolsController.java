@@ -1,6 +1,7 @@
 package cn.edu.pdfworkbench.controller;
 
 import cn.edu.pdfworkbench.service.PdfService;
+import cn.edu.pdfworkbench.util.WordConversionUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
@@ -56,5 +57,18 @@ public class PageToolsController {
   @Operation(summary = "按上传顺序将 PNG 或 JPEG 制作为多页 PDF")
   public void imagesToPdf(@RequestPart List<MultipartFile> files, HttpServletResponse response) throws IOException {
     service.imagesToPdf(files, response);
+  }
+
+  @PostMapping(value = "/convert/word-to-pdf", produces = "application/pdf")
+  @Operation(summary = "将 DOCX 排版导出为 PDF")
+  public void wordToPdf(@RequestPart MultipartFile file, HttpServletResponse response) throws IOException {
+    service.wordToPdf(file, response);
+  }
+
+  @PostMapping(value = "/convert/pdf-to-word", produces = WordConversionUtils.DOCX_MIME)
+  @Operation(summary = "将 PDF 中可提取的文字按页和段落导出为可编辑 DOCX")
+  public void pdfToWord(@RequestPart MultipartFile file, @RequestParam(required = false) String password,
+      @RequestParam(required = false) String pages, HttpServletResponse response) throws IOException {
+    service.pdfToWord(file, password, pages, response);
   }
 }

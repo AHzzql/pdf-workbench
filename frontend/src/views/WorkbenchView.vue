@@ -48,9 +48,40 @@ const toolQuery = ref("");
 const searchBox = ref<HTMLInputElement | null>(null);
 const opsPanel = ref<InstanceType<typeof PdfOperationsPanel> | null>(null);
 const imageTool = computed(() => tool.value === "images-to-pdf");
+const wordTool = computed(() => tool.value === "word-to-pdf");
 const queueTool = computed(() => imageTool.value || tool.value === "merge");
 const pdfs = shallowRef<File[]>([]);
 const images = shallowRef<File[]>([]);
+const word = shallowRef<File | null>(null);
+const sourceInfo = computed(() => {
+  if (wordTool.value)
+    return {
+      library: "Word 文档",
+      add: "添加 DOCX",
+      choose: "选择 DOCX 文件",
+      drop: "将 Word DOCX 拖入此处",
+      accept:
+        ".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      icon: "word-to-pdf",
+    };
+  if (imageTool.value)
+    return {
+      library: "图片库",
+      add: "添加图片",
+      choose: "选择图片文件",
+      drop: "将 PNG 或 JPEG 拖入此处",
+      accept: "image/png,image/jpeg,.png,.jpg,.jpeg",
+      icon: "images",
+    };
+  return {
+    library: "PDF 文件库",
+    add: "添加文件",
+    choose: "选择 PDF 文件",
+    drop: "将 PDF 拖入此处",
+    accept: ".pdf,application/pdf",
+    icon: "text",
+  };
+});
 const imageIndex = ref(0);
 const organizedPages = ref("");
 const rotation = ref(0);
@@ -69,9 +100,18 @@ const {
   execute,
 } = useDocument();
 const workingFiles = computed({
-  get: () => (imageTool.value ? images.value : pdfs.value),
+  get: () =>
+    wordTool.value
+      ? word.value
+        ? [word.value]
+        : []
+      : imageTool.value
+        ? images.value
+        : pdfs.value,
   set: (files: File[]) => {
-    if (imageTool.value) {
+    if (wordTool.value) {
+      word.value = files[0] ?? null;
+    } else if (imageTool.value) {
       const index = previewFile.value ? files.indexOf(previewFile.value) : -1;
       images.value = files;
       imageIndex.value = Math.max(0, index);
@@ -83,7 +123,11 @@ const workingFiles = computed({
   },
 });
 const previewFile = computed(() =>
-  imageTool.value ? (images.value[imageIndex.value] ?? null) : file.value,
+  wordTool.value
+    ? word.value
+    : imageTool.value
+      ? (images.value[imageIndex.value] ?? null)
+      : file.value,
 );
 const previewImageUrl = ref("");
 watch(
@@ -97,11 +141,15 @@ watch(
   },
 );
 const selectedIndex = computed(() =>
-  imageTool.value
-    ? imageIndex.value
-    : file.value
-      ? pdfs.value.indexOf(file.value)
-      : -1,
+  wordTool.value
+    ? word.value
+      ? 0
+      : -1
+    : imageTool.value
+      ? imageIndex.value
+      : file.value
+        ? pdfs.value.indexOf(file.value)
+        : -1,
 );
 function showTool() {
   toolQuery.value = "";
@@ -267,14 +315,14 @@ function addPdfs(files: File[]) {
   catalogOpen.value = false;
 }
 async function restorePdf(value: File) {
-  if (imageTool.value) await router.push("/text");
+  if (imageTool.value || wordTool.value) await router.push("/text");
   sourceError.value = "";
   addPdfs([value]);
 }
 function openSource(index: number) {
   sourceError.value = "";
   if (imageTool.value) imageIndex.value = index;
-  else activatePdf(pdfs.value[index] ?? null);
+  else if (!wordTool.value) activatePdf(pdfs.value[index] ?? null);
   mobilePane.value = "canvas";
 }
 function removeSource(index: number) {
@@ -290,6 +338,19 @@ function acceptFiles(files: File[]) {
   if (queueTool.value) {
     catalogOpen.value = false;
     opsPanel.value?.addFiles(files);
+  } else if (wordTool.value) {
+    const selected = files[0]!;
+    const problem =
+      files.length !== 1
+        ? "一次只能转换一份 DOCX"
+        : sourceProblem(selected, "word");
+    if (problem) {
+      sourceError.value = problem;
+      return;
+    }
+    clear();
+    word.value = selected;
+    catalogOpen.value = false;
   } else {
     addPdfs(files);
   }
@@ -483,15 +544,15 @@ async function openResult() {
       <div class="file-section">
         <div class="library-heading">
           <h2>
-            {{ imageTool ? "图片库" : "PDF 文件库" }}
+            {{ sourceInfo.library }}
             <small>{{ workingFiles.length }}</small>
           </h2>
           <button
             class="add-source"
             type="button"
             :disabled="busy && queueTool"
-            :aria-label="imageTool ? '添加图片到文件库' : '添加 PDF 到文件库'"
-            :title="imageTool ? '添加图片' : '添加 PDF'"
+            :aria-label="sourceInfo.add + '到文件库'"
+            :title="sourceInfo.add"
             @click="input?.click()"
           >
             <AppIcon name="plus" />
@@ -514,7 +575,7 @@ async function openResult() {
             :title="entry.name"
             @click="openSource(i)"
           >
-            <AppIcon :name="imageTool ? 'images' : 'text'" />
+            <AppIcon :name="sourceInfo.icon" />
             <span
               ><strong>{{ entry.name }}</strong
               ><small>{{
@@ -553,13 +614,9 @@ async function openResult() {
       type="file"
       class="visually-hidden"
       tabindex="-1"
-      multiple
-      :accept="
-        imageTool
-          ? 'image/png,image/jpeg,.png,.jpg,.jpeg'
-          : '.pdf,application/pdf'
-      "
-      :aria-label="imageTool ? '选择图片文件' : '选择 PDF 文件'"
+      :multiple="!wordTool"
+      :accept="sourceInfo.accept"
+      :aria-label="sourceInfo.choose"
       @change="choose"
     />
     <main
@@ -585,7 +642,7 @@ async function openResult() {
               ><AppIcon name="reader" /><span>阅读器</span></RouterLink
             >
             <RouterLink
-              v-if="!imageTool"
+              v-if="!imageTool && !wordTool"
               to="/organize"
               aria-label="页面编辑器"
               :class="{ current: tool === 'organize' }"
@@ -637,6 +694,11 @@ async function openResult() {
               <img :src="previewImageUrl" :alt="previewFile.name" />
             </div>
           </template>
+          <div v-else-if="wordTool" class="studio-landing word-source">
+            <AppIcon name="word-to-pdf" />
+            <h2>{{ previewFile.name }}</h2>
+            <p>DOCX 文档已就绪，转换后可在阅读器中预览 PDF。</p>
+          </div>
           <PdfPreview
             v-else
             v-model:order="organizedPages"
@@ -683,13 +745,13 @@ async function openResult() {
             :disabled="busy && queueTool"
             @click="input?.click()"
           >
-            <AppIcon name="plus" />{{ imageTool ? "添加图片" : "添加文件" }}
+            <AppIcon name="plus" />{{ sourceInfo.add }}
           </button>
           <h2>
-            {{ imageTool ? "将 PNG 或 JPEG 拖入此处" : "将 PDF 拖入此处" }}
+            {{ sourceInfo.drop }}
           </h2>
           <small>{{
-            queueTool ? "最多 20 份文件，合计 50 MiB" : "每份 PDF 最大 50 MiB"
+            queueTool ? "最多 20 份文件，合计 50 MiB" : "单份文件最大 50 MiB"
           }}</small>
         </div>
       </section>
@@ -750,7 +812,7 @@ async function openResult() {
               v-model:rotation="rotation"
               v-model:sources="workingFiles"
               :tool="tool"
-              :file="file"
+              :file="wordTool ? word : file"
               :busy="busy"
               :current-page="previewPage"
               @execute="execute"

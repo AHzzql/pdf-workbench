@@ -51,6 +51,12 @@ public class PdfService {
   public void imagesToPdf(List<MultipartFile> files,HttpServletResponse response) throws IOException {
     executor.executeBatch(files,"IMAGES_TO_PDF",download(response));
   }
+  public void wordToPdf(MultipartFile file,HttpServletResponse response) throws IOException {
+    run(file,null,"WORD_TO_PDF",Map.of(),Map.of(),response);
+  }
+  public void pdfToWord(MultipartFile file,String password,String pages,HttpServletResponse response) throws IOException {
+    run(file,password,"PDF_TO_WORD",Map.of("pages",Objects.toString(pages,"")),Map.of(),response);
+  }
   public void text(MultipartFile file,String password,TextOptions options,HttpServletResponse response) throws IOException {
     run(file,password,"TEXT",options,Map.of(),response);
   }

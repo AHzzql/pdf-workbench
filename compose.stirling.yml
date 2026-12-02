@@ -7,6 +7,10 @@ x-stirling-environment: &stirling-environment
   ELASTIC_ALIAS: pdf-workbench-stirling-chunks
   AI_API_KEY: ${STIRLING_AI_API_KEY:-}
 
+x-stirling-app-build: &stirling-app-build
+  args:
+    WITH_WORD_CONVERSION: "true"
+
 services:
   gateway:
     image: pdf-workbench-stirling-gateway:${STIRLING_IMAGE_TAG:?Set STIRLING_IMAGE_TAG in the Stirling environment file}
@@ -15,11 +19,13 @@ services:
 
   web:
     image: pdf-workbench-stirling-app:${STIRLING_IMAGE_TAG}
+    build: *stirling-app-build
     environment:
       <<: *stirling-environment
 
   worker:
     image: pdf-workbench-stirling-app:${STIRLING_IMAGE_TAG}
+    build: *stirling-app-build
     environment:
       <<: *stirling-environment
 

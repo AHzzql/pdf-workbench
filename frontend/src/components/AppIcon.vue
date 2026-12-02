@@ -14,6 +14,9 @@ const paths: Record<string, string> = {
     "M3 3h10l3 3v3 M3 3v15h4 M9 11h12v10H9z M9 18l4-4 3 3 2-2 3 3",
   "images-to-pdf":
     "M3 3h12v8H3z M3 10l4-4 4 4 M9 14v7h12V10l-4-4 M17 7v4h4 M12 16h6",
+  "word-to-pdf": "M5 3h10l4 4v14H5z M14 3v5h5 M8 12l1 5 3-3 3 3 1-5",
+  "pdf-to-word":
+    "M4 3h10l4 4v14H4z M13 3v5h5 M7 12h7 M7 16h4 M16 15h6 M19 12l3 3-3 3",
   search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l6 6",
   files: "M3 6h7l2 3h9v11H3z M3 6V4h7l2 2h7",
   reader:

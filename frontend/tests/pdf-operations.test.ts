@@ -185,4 +185,38 @@ describe("PDF 工作台新增工具", () => {
     expect((body.get("file") as File).name).toBe("sheet.pdf");
     expect(body.has("files")).toBe(false);
   });
+
+  it("Word 转 PDF 使用单独的 DOCX 文件，不发送 PDF 打开密码", async () => {
+    const word = new File(["PK"], "合同.docx");
+    const { w, state, submit, requests } = start("word-to-pdf", word);
+    state.password.value = "不用发送";
+    expect(w.get("button[type=submit]").text()).toContain("转换为 PDF");
+    await submit();
+    const { url, body } = requests[0];
+    expect(url).toBe("/api/v1/pdf/convert/word-to-pdf");
+    expect((body.get("file") as File).name).toBe("合同.docx");
+    expect(body.has("files")).toBe(false);
+    expect(body.has("password")).toBe(false);
+  });
+
+  it("PDF 转 Word 发送选定页并按 DOCX 文件名下载", async () => {
+    const { w, submit, requests } = start(
+      "pdf-to-word",
+      documentFile("source.pdf"),
+      new Response("word", {
+        headers: {
+          "Content-Type":
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          "Content-Disposition": 'attachment; filename="pdf-converted.docx"',
+        },
+      }),
+    );
+    await w.get('input[placeholder="全部页，例如 1,3-5"]').setValue("2-4");
+    await submit();
+    expect(requests[0].url).toBe("/api/v1/pdf/convert/pdf-to-word");
+    expect(requests[0].body.get("pages")).toBe("2-4");
+    expect(w.get("a[download]").attributes("download")).toBe(
+      "pdf-converted.docx",
+    );
+  });
 });

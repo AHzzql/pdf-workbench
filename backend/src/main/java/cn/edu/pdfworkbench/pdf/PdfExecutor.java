@@ -1,6 +1,7 @@
 package cn.edu.pdfworkbench.pdf;
 
 import cn.edu.pdfworkbench.exception.*;
+import cn.edu.pdfworkbench.util.WordConversionUtils;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import java.io.*;
@@ -61,12 +62,13 @@ public class PdfExecutor implements AutoCloseable {
     try {
       try { dir=Files.createTempDirectory(root,"pdf-workbench-"); }
       catch(IOException e) { throw new PdfProcessingException("OUTPUT_CREATE_FAILED","处理工作目录无法创建",e); }
-      Path input=dir.resolve(batch?"source-0":"input.pdf");
+      boolean word=operation.equals("WORD_TO_PDF");
+      Path input=dir.resolve(batch?"source-0":word?"input.docx":"input.pdf");
       long remaining=52428800L;
       for(int i=0;i<files.size();i++) {
         Path path=upload(files.get(i),batch?dir.resolve("source-"+i):input,remaining);
         remaining-=Files.size(path);
-        if(!operation.equals("IMAGES_TO_PDF")) try(var stream=Files.newInputStream(path)) {
+        if(!word&&!operation.equals("IMAGES_TO_PDF")) try(var stream=Files.newInputStream(path)) {
           if (!Arrays.equals(stream.readNBytes(5),new byte[]{37,80,68,70,45}))
             throw new ApiException(415,"UNSUPPORTED_FORMAT","文件不是 PDF 格式");
         }
@@ -95,10 +97,10 @@ public class PdfExecutor implements AutoCloseable {
         }
       }
       if(result.status()!=200||result.contentType()==null||!Set.of("application/json;charset=UTF-8",
-          "application/pdf","text/csv;charset=UTF-8","application/zip").contains(result.contentType())) throw invalid();
+          "application/pdf","text/csv;charset=UTF-8","application/zip",WordConversionUtils.DOCX_MIME).contains(result.contentType())) throw invalid();
       if(result.downloadName()!=null&&!Set.of("table.csv","images.zip","encrypted.pdf","signed.pdf",
           "unsigned.pdf","watermarked.pdf","annotated.pdf","merged.pdf","organized.pdf",
-          "split.zip","pages.zip","converted.pdf").contains(result.downloadName())) throw invalid();
+          "split.zip","pages.zip","converted.pdf","word-converted.pdf","pdf-converted.docx").contains(result.downloadName())) throw invalid();
       for(var h:result.headers().entrySet()) if(!Set.of("X-Images-Total","X-Images-Exported").contains(h.getKey())
           ||h.getValue()==null||!h.getValue().matches("[0-9]{1,10}")) throw invalid();
       Path output=dir.resolve("output.bin");

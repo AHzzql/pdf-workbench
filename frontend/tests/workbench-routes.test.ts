@@ -12,6 +12,8 @@ describe("工作台书签与导航", () => {
     "organize",
     "pdf-to-images",
     "images-to-pdf",
+    "word-to-pdf",
+    "pdf-to-word",
   ])("直接打开 /%s 时不重定向，工具出现在目录中", async (id) => {
     await router.push("/" + id);
     expect(router.currentRoute.value.params.tool).toBe(id);

@@ -9,6 +9,7 @@
 - 在指定页添加 PDF 文字便签；可在阅读器中打开下载结果并查看便签
 - 多份 PDF 按文件顺序合并、按切分位置拆分、用缩略图重排和移除页面、按角度旋转保留页
 - PNG、JPEG 按顺序组成 PDF；PDF 选定页以 144 DPI 转成 PNG 或 JPEG 并打包
+- Word DOCX 转 PDF 保留页面、表格与嵌入图片的版式；PDF 可提取文字按页和段落导出为可编辑 DOCX
 - 表格识别与 CSV 导出
 - 图片及原始资源导出
 - PDF 加密与权限设置
@@ -48,7 +49,7 @@ nginx.conf               网关与静态资源配置
 
 ## 新版并行部署（Stirling）
 
-新版入口为 [127.0.0.1:5182](http://127.0.0.1:5182)，原版仍使用 [127.0.0.1:5173](http://127.0.0.1:5173)。新版使用 Compose 项目 `pdf-workbench-stirling`、独立镜像标签、网络、数据卷和登录 Cookie；数据库和管理端口不对宿主机开放。默认不启用 AI 模型，独立的模型密钥填写在 `STIRLING_AI_API_KEY`。
+新版入口为 [127.0.0.1:5182](http://127.0.0.1:5182)，原版仍使用 [127.0.0.1:5173](http://127.0.0.1:5173)。新版使用 Compose 项目 `pdf-workbench-stirling`、独立镜像标签、网络、数据卷和登录 Cookie；数据库和管理端口不对宿主机开放。新版应用镜像包含 LibreOffice Writer 及中西文字体。默认不启用 AI 模型，独立的模型密钥填写在 `STIRLING_AI_API_KEY`。
 
 使用 Docker Compose 2.24.4 或以上版本。复制 `.env.stirling.example` 为 `.env.stirling.local`，填写新版凭据；发布构建可将 `STIRLING_IMAGE_TAG` 设为提交短哈希。
 
@@ -159,6 +160,6 @@ npm --prefix frontend run test:gateway
 - 普通 PDF 工具最多处理 300 页
 - 单页渲染或导入的图片最多 1600 万像素；照片转 PDF 保持比例，页面不大于同方向的 A4 边界
 - 批注、合并、拆分和整理仅接受未加密、未签名的 PDF；合并、拆分和整理暂不支持含交互表单的 PDF
-- 格式转换只包含 PNG、JPEG 与 PDF 之间的转换
+- Word 输入支持无宏 DOCX，嵌入图片会排版，含外部数据链接的文档需先嵌入源数据；PDF 转 DOCX 不重建图片、表格或原版式
 - AI 阅读最多处理 200 页
 - 扫描件不执行 OCR

@@ -20,7 +20,11 @@ const queue = defineModel<File[]>("sources", { required: true });
 const pages = defineModel<string>("pages", { default: "" });
 const rotation = defineModel<number>("rotation", { default: 0 });
 const emit = defineEmits<{
-  execute: [endpoint: string, fields: Record<string, Field>, sources?: File[]];
+  execute: [
+    endpoint: string,
+    fields: Record<string, Field>,
+    sources?: File | File[],
+  ];
   invalidate: [];
 }>();
 const actions: Record<string, string> = {
@@ -30,6 +34,8 @@ const actions: Record<string, string> = {
   organize: "生成整理后的 PDF",
   "pdf-to-images": "导出页面图片",
   "images-to-pdf": "生成 PDF",
+  "word-to-pdf": "转换为 PDF",
+  "pdf-to-word": "导出 Word",
 };
 const isMerge = computed(() => props.tool === "merge");
 const isQueue = computed(() => isMerge.value || props.tool === "images-to-pdf");
@@ -63,7 +69,7 @@ const ready = computed(() => {
     );
   if (props.tool === "split") return !!cuts.value.trim();
   if (props.tool === "organize") return !!pages.value.trim();
-  return props.tool === "pdf-to-images";
+  return ["pdf-to-images", "word-to-pdf", "pdf-to-word"].includes(props.tool);
 });
 
 function updateQueue(next: File[]) {
@@ -75,7 +81,7 @@ function updateQueue(next: File[]) {
 function addFiles(files: File[]) {
   if (!isQueue.value || props.busy || !files.length) return;
   for (const file of files) {
-    const problem = sourceProblem(file, !isMerge.value);
+    const problem = sourceProblem(file, isMerge.value ? "pdf" : "image");
     if (problem) {
       queueError.value = `未添加“${file.name}”：${problem}。`;
       return;
@@ -128,6 +134,12 @@ function submit() {
         pages: pages.value.trim(),
         format: format.value,
       });
+      break;
+    case "pdf-to-word":
+      emit("execute", "convert/pdf-to-word", { pages: pages.value.trim() });
+      break;
+    case "word-to-pdf":
+      if (props.file) emit("execute", "convert/word-to-pdf", {}, props.file);
       break;
     case "merge":
     case "images-to-pdf":
@@ -286,7 +298,7 @@ function submit() {
         >
         <p class="parameter-note">使用未加密、未签名且不含表单的 PDF。</p>
       </template>
-      <template v-else-if="tool === 'pdf-to-images'">
+      <template v-else-if="tool === 'pdf-to-images' || tool === 'pdf-to-word'">
         <DocumentPassword
           v-model="password"
           :document="file"
@@ -298,14 +310,22 @@ function submit() {
             placeholder="全部页，例如 1,3-5"
             @input="emit('invalidate')"
         /></label>
-        <label class="field"
+        <label v-if="tool === 'pdf-to-images'" class="field"
           >图片格式<select v-model="format" @change="emit('invalidate')">
             <option>PNG</option>
             <option>JPEG</option>
           </select></label
         >
-        <p class="parameter-note">
+        <p v-if="tool === 'pdf-to-images'" class="parameter-note">
           以 144 DPI 将整页渲染为图片，按页打包为 ZIP。
+        </p>
+        <p v-else class="parameter-note">
+          导出可编辑的文字和段落，按原页分隔。不复刻图片、表格版式，不识别扫描图片中的文字。
+        </p>
+      </template>
+      <template v-else-if="tool === 'word-to-pdf'">
+        <p class="parameter-note">
+          支持无宏的 DOCX 文件。文档中嵌入的表格和图片随页面排版导出。
         </p>
       </template>
       <button type="submit" class="primary run-button" :disabled="!ready">

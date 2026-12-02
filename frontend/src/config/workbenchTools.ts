@@ -79,6 +79,22 @@ export const tools = [
     operation: true,
   },
   {
+    id: "word-to-pdf",
+    group: "convert",
+    title: "Word 转 PDF",
+    hint: "将 Word DOCX 的页面、表格和图片排版导出为 PDF。",
+    action: "转换为 PDF",
+    operation: true,
+  },
+  {
+    id: "pdf-to-word",
+    group: "convert",
+    title: "PDF 转 Word",
+    hint: "将 PDF 可提取文字按页和段落导出为可编辑 DOCX。",
+    action: "导出 Word",
+    operation: true,
+  },
+  {
     id: "tables",
     group: "extract",
     title: "表格提取",

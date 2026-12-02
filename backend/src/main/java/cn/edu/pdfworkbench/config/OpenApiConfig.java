@@ -107,9 +107,11 @@ public class OpenApiConfig {
                               io.swagger.v3.oas.models.media.Schema<?> responseSchema =
                                   new StringSchema().format("binary");
                               String mime =
-                                  url.endsWith("images") || url.endsWith("/pages/split")
-                                      ? "application/zip"
-                                      : url.endsWith("csv") ? "text/csv" : "application/pdf";
+                                  url.endsWith("/convert/pdf-to-word")
+                                      ? cn.edu.pdfworkbench.util.WordConversionUtils.DOCX_MIME
+                                      : url.endsWith("images") || url.endsWith("/pages/split")
+                                          ? "application/zip"
+                                          : url.endsWith("csv") ? "text/csv" : "application/pdf";
                               if (model != null) {
                                 var resolved =
                                     io.swagger.v3.core.converter.ModelConverters.getInstance()

@@ -49,7 +49,7 @@ export function useDocument() {
   async function execute(
     endpoint: string,
     fields: Record<string, Field> = {},
-    sources?: File[],
+    sources?: File | File[],
   ) {
     const input = sources ?? file.value;
     if (!input || busy.value) return;

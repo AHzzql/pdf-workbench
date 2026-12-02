@@ -241,11 +241,13 @@
 .workspace {
   grid-column: 3;
   display: grid;
-  grid-template-columns: clamp(
+  grid-template-columns:
+    clamp(
       260px,
       var(--preview-width, calc(100% - var(--tools-width) - 5px)),
       calc(100% - 241px)
-    ) 5px minmax(0, 1fr);
+    )
+    5px minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
 }
@@ -435,6 +437,21 @@
   color: var(--soft-ink);
 }
 .studio-landing small {
+  color: var(--muted);
+}
+.studio .word-source svg {
+  width: 56px;
+  height: 56px;
+  margin-bottom: 18px;
+  color: var(--accent);
+}
+.word-source h2 {
+  max-width: min(90%, 420px);
+  font-size: 17px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.word-source p {
   color: var(--muted);
 }
 .source-error {
