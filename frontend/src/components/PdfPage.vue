@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
-import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
+import {
+  AnnotationType,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
+  type RenderTask,
+} from "pdfjs-dist";
 import type { Selection } from "../types/pdf";
+import AppIcon from "./AppIcon.vue";
 const props = defineProps<{
   pdf: PDFDocumentProxy;
   number: number;
@@ -13,6 +19,35 @@ const element = ref<HTMLElement | null>(null),
 const size = ref({ width: 595, height: 842 }),
   visible = ref(false),
   error = ref("");
+type TextNote = { id: string; rect: number[]; text: string };
+const textNotes = ref<TextNote[]>([]);
+const openNote = ref("");
+const notes = computed(() => {
+  if (!visible.value || !pdfPage) return [];
+  const viewport = pdfPage.getViewport({ scale: props.zoom });
+  return textNotes.value.map((note) => {
+    const [x1, y1] = viewport.convertToViewportPoint(
+      note.rect[0]!,
+      note.rect[1]!,
+    );
+    const [x2, y2] = viewport.convertToViewportPoint(
+      note.rect[2]!,
+      note.rect[3]!,
+    );
+    const left = Math.min(x1!, x2!);
+    const top = Math.min(y1!, y2!);
+    const width = Math.max(20, Math.abs(x2! - x1!));
+    const height = Math.max(20, Math.abs(y2! - y1!));
+    return {
+      ...note,
+      left,
+      top,
+      width,
+      height,
+      above: top > viewport.height / 2,
+    };
+  });
+});
 let pdfPage: PDFPageProxy | null = null,
   task: RenderTask | null = null,
   observer: IntersectionObserver | null = null,
@@ -92,6 +127,19 @@ onMounted(async () => {
       { root: element.value?.closest(".preview-scroll"), rootMargin: "600px" },
     );
     if (element.value) observer.observe(element.value);
+    void page
+      .getAnnotations({ intent: "display" })
+      .then((items) => {
+        if (disposed) return;
+        textNotes.value = items.flatMap((item): TextNote[] =>
+          item.annotationType === AnnotationType.TEXT &&
+          item.contentsObj?.str?.trim() &&
+          item.rect?.length === 4
+            ? [{ id: item.id, rect: item.rect, text: item.contentsObj.str }]
+            : [],
+        );
+      })
+      .catch(() => {});
   } catch {
     error.value = "页面加载失败";
   }
@@ -120,6 +168,47 @@ onBeforeUnmount(() => {
       :style="{ width: '100%', height: '100%' }"
     />
     <span v-for="(r, i) in bounds" :key="i" class="highlight" :style="r"></span>
+    <template v-for="(note, index) in notes" :key="note.id">
+      <button
+        type="button"
+        class="pdf-note-pin"
+        :style="{
+          left: note.left + 'px',
+          top: note.top + 'px',
+          width: note.width + 'px',
+          height: note.height + 'px',
+        }"
+        :aria-label="'阅读第 ' + number + ' 页批注 ' + (index + 1)"
+        :aria-expanded="openNote === note.id"
+        @click="openNote = openNote === note.id ? '' : note.id"
+        @keydown.esc.stop="openNote = ''"
+      >
+        <AppIcon name="annotate" />
+      </button>
+      <aside
+        v-if="openNote === note.id"
+        class="pdf-note-popup"
+        :class="{ 'opens-up': note.above }"
+        :style="{
+          '--note-x': note.left + 'px',
+          top: (note.above ? note.top : note.top + note.height) + 'px',
+        }"
+        aria-label="文字批注"
+        @keydown.esc.stop="openNote = ''"
+      >
+        <header>
+          文字批注
+          <button
+            type="button"
+            aria-label="关闭文字批注"
+            @click="openNote = ''"
+          >
+            <AppIcon name="close" />
+          </button>
+        </header>
+        <p>{{ note.text }}</p>
+      </aside>
+    </template>
     <p v-if="error" role="status">{{ error }}</p>
   </div>
 </template>

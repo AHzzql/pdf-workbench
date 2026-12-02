@@ -21,14 +21,35 @@ public class PdfService {
   }
   private void run(MultipartFile file,String password,String operation,Object options,
       Map<String,MultipartFile> attachments,HttpServletResponse response) throws IOException {
-    executor.execute(file,password,operation,options,attachments,(input,output,result)-> {
+    executor.execute(file,password,operation,options,attachments,download(response));
+  }
+  private PdfExecutor.ResultReader<Void> download(HttpServletResponse response) {
+    return (input,output,result)-> {
       response.setContentType(result.contentType());
       if(result.downloadName()!=null) response.setHeader("Content-Disposition","attachment; filename=\""+result.downloadName()+"\"");
       result.headers().forEach(response::setHeader);
       response.setContentLengthLong(Files.size(output));
       Files.copy(output,response.getOutputStream());
       return null;
-    });
+    };
+  }
+  public void annotate(MultipartFile file,int page,String text,HttpServletResponse response) throws IOException {
+    run(file,null,"ANNOTATE",Map.of("page",page,"text",text),Map.of(),response);
+  }
+  public void merge(List<MultipartFile> files,HttpServletResponse response) throws IOException {
+    executor.executeBatch(files,"MERGE",download(response));
+  }
+  public void split(MultipartFile file,String cuts,HttpServletResponse response) throws IOException {
+    run(file,null,"SPLIT",Map.of("cuts",cuts),Map.of(),response);
+  }
+  public void organize(MultipartFile file,String pages,int rotation,HttpServletResponse response) throws IOException {
+    run(file,null,"ORGANIZE",Map.of("pages",pages,"rotation",rotation),Map.of(),response);
+  }
+  public void renderPages(MultipartFile file,String password,String pages,String format,HttpServletResponse response) throws IOException {
+    run(file,password,"RENDER_PAGES",Map.of("pages",Objects.toString(pages,""),"format",format),Map.of(),response);
+  }
+  public void imagesToPdf(List<MultipartFile> files,HttpServletResponse response) throws IOException {
+    executor.executeBatch(files,"IMAGES_TO_PDF",download(response));
   }
   public void text(MultipartFile file,String password,TextOptions options,HttpServletResponse response) throws IOException {
     run(file,password,"TEXT",options,Map.of(),response);

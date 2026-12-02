@@ -3,6 +3,8 @@
 .local-backups
 .playwright-mcp
 .env
+.env.local
+.env.*.local
 backend/target
 frontend/node_modules
 frontend/dist

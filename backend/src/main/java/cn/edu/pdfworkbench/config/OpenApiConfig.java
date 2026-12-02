@@ -107,7 +107,7 @@ public class OpenApiConfig {
                               io.swagger.v3.oas.models.media.Schema<?> responseSchema =
                                   new StringSchema().format("binary");
                               String mime =
-                                  url.endsWith("images")
+                                  url.endsWith("images") || url.endsWith("/pages/split")
                                       ? "application/zip"
                                       : url.endsWith("csv") ? "text/csv" : "application/pdf";
                               if (model != null) {

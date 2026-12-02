@@ -33,13 +33,14 @@ test("连续滚动阅读和密码显示切换", async ({ page }) => {
   await page.locator(".preview-scroll").evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  await expect(page.locator(".preview-controls")).toContainText("4 / 4");
+  await expect(page.getByLabel("跳转到页码")).toHaveValue("4");
+  await expect(page.locator(".page-jump")).toContainText("/ 4");
   await expect(page.locator('[data-page="4"] canvas')).toHaveAttribute(
     "width",
     /[1-9][0-9]*/,
   );
   await page.getByRole("button", { name: "上一页" }).click();
-  await expect(page.locator(".preview-controls")).toContainText("3 / 4");
+  await expect(page.getByLabel("跳转到页码")).toHaveValue("3");
   const input = page.getByLabel("文档打开密码");
   await input.fill("draft");
   await page.getByRole("button", { name: "显示密码", exact: true }).click();
@@ -61,9 +62,12 @@ test("助手入口可拖拽且拖动不误打开", async ({ page }) => {
   expect(after.y).toBeLessThan(before.y - 80);
   await expect(page.getByRole("dialog", { name: "PDF 智能助手" })).toBeHidden();
   await page.setViewportSize({ width: 960, height: 720 });
-  const bounded = (await button.boundingBox())!;
-  expect(bounded.x + bounded.width).toBeLessThanOrEqual(960);
-  expect(bounded.y + bounded.height).toBeLessThanOrEqual(720);
+  await expect
+    .poll(async () => {
+      const rect = await button.boundingBox();
+      return !!rect && rect.x + rect.width <= 960 && rect.y + rect.height <= 720;
+    })
+    .toBe(true);
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(

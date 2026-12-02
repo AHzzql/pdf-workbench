@@ -96,7 +96,7 @@ test("账户服务故障不阻断游客，入口和弹窗适配各宽度", async
       offset: scrollX,
       containers: [
         ...document.querySelectorAll(
-          "html,body,.workbench,.sidebar,.main,.document-bar,.file-summary,.preview-scroll,.workspace",
+          "html,body,.studio,.studio-rail,.file-library,.workspace,.studio-tools,.preview-scroll",
         ),
       ].map((el) => ({
         tag: el.tagName,

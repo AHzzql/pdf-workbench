@@ -41,6 +41,19 @@ public class PdfExecutor implements AutoCloseable {
 
   public <T> T execute(MultipartFile file,String password,String operation,Object options,
       Map<String,MultipartFile> attachments,ResultReader<T> reader) throws IOException {
+    return execute(Collections.singletonList(file),password,operation,options,attachments,false,reader);
+  }
+
+  public <T> T executeBatch(List<MultipartFile> files,String operation,ResultReader<T> reader) throws IOException {
+    if(!Set.of("MERGE","IMAGES_TO_PDF").contains(operation)) throw new IllegalArgumentException("Unknown batch operation");
+    int minimum=operation.equals("MERGE")?2:1;
+    if(files.size()<minimum||files.size()>20)
+      throw new PdfParameterException("FILE_COUNT","请选择 "+minimum+" 至 20 个文件");
+    return execute(files,null,operation,Map.of("count",files.size()),Map.of(),true,reader);
+  }
+
+  private <T> T execute(List<MultipartFile> files,String password,String operation,Object options,
+      Map<String,MultipartFile> attachments,boolean batch,ResultReader<T> reader) throws IOException {
     if (!ATTACHMENTS.keySet().containsAll(attachments.keySet())) throw new IllegalArgumentException("Unknown attachment");
     if (!slots.tryAcquire()) throw new ApiException(429,"CAPACITY_EXCEEDED","同时处理任务已达上限");
     Path dir=null;
@@ -48,10 +61,15 @@ public class PdfExecutor implements AutoCloseable {
     try {
       try { dir=Files.createTempDirectory(root,"pdf-workbench-"); }
       catch(IOException e) { throw new PdfProcessingException("OUTPUT_CREATE_FAILED","处理工作目录无法创建",e); }
-      Path input=upload(file,dir.resolve("input.pdf"),52428800L);
-      try(var stream=Files.newInputStream(input)) {
-        if (!Arrays.equals(stream.readNBytes(5),new byte[]{37,80,68,70,45}))
-          throw new ApiException(415,"UNSUPPORTED_FORMAT","文件不是 PDF 格式");
+      Path input=dir.resolve(batch?"source-0":"input.pdf");
+      long remaining=52428800L;
+      for(int i=0;i<files.size();i++) {
+        Path path=upload(files.get(i),batch?dir.resolve("source-"+i):input,remaining);
+        remaining-=Files.size(path);
+        if(!operation.equals("IMAGES_TO_PDF")) try(var stream=Files.newInputStream(path)) {
+          if (!Arrays.equals(stream.readNBytes(5),new byte[]{37,80,68,70,45}))
+            throw new ApiException(415,"UNSUPPORTED_FORMAT","文件不是 PDF 格式");
+        }
       }
       for(var entry:attachments.entrySet()) upload(entry.getValue(),dir.resolve(entry.getKey()),ATTACHMENTS.get(entry.getKey()));
       long limit=operation.equals("READING")?Math.min(maxOutput,33554432L):maxOutput;
@@ -79,7 +97,8 @@ public class PdfExecutor implements AutoCloseable {
       if(result.status()!=200||result.contentType()==null||!Set.of("application/json;charset=UTF-8",
           "application/pdf","text/csv;charset=UTF-8","application/zip").contains(result.contentType())) throw invalid();
       if(result.downloadName()!=null&&!Set.of("table.csv","images.zip","encrypted.pdf","signed.pdf",
-          "unsigned.pdf","watermarked.pdf").contains(result.downloadName())) throw invalid();
+          "unsigned.pdf","watermarked.pdf","annotated.pdf","merged.pdf","organized.pdf",
+          "split.zip","pages.zip","converted.pdf").contains(result.downloadName())) throw invalid();
       for(var h:result.headers().entrySet()) if(!Set.of("X-Images-Total","X-Images-Exported").contains(h.getKey())
           ||h.getValue()==null||!h.getValue().matches("[0-9]{1,10}")) throw invalid();
       Path output=dir.resolve("output.bin");

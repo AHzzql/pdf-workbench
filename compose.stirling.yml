@@ -1,0 +1,44 @@
+name: pdf-workbench-stirling
+
+x-stirling-environment: &stirling-environment
+  SERVER_SERVLET_SESSION_COOKIE_NAME: PDF_WORKBENCH_STIRLING_ACCOUNT
+  SESSION_NAMESPACE: pdf-workbench-stirling:session:v1
+  TASK_NAMESPACE: pdf-workbench-stirling.tasks.v1
+  ELASTIC_ALIAS: pdf-workbench-stirling-chunks
+  AI_API_KEY: ${STIRLING_AI_API_KEY:-}
+
+services:
+  gateway:
+    image: pdf-workbench-stirling-gateway:${STIRLING_IMAGE_TAG:?Set STIRLING_IMAGE_TAG in the Stirling environment file}
+    ports: !override
+      - "127.0.0.1:5182:80"
+
+  web:
+    image: pdf-workbench-stirling-app:${STIRLING_IMAGE_TAG}
+    environment:
+      <<: *stirling-environment
+
+  worker:
+    image: pdf-workbench-stirling-app:${STIRLING_IMAGE_TAG}
+    environment:
+      <<: *stirling-environment
+
+  postgres:
+    ports: !reset []
+  redis:
+    ports: !reset []
+  elasticsearch:
+    ports: !reset []
+  rabbitmq:
+    hostname: stirling-rabbitmq
+    ports: !reset []
+  objects:
+    ports: !reset []
+  objects-admin:
+    profiles: [admin]
+    ports: !reset []
+  kibana:
+    profiles: [admin]
+    ports: !reset []
+  kibana-init:
+    profiles: [admin]

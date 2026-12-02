@@ -54,7 +54,7 @@ const states: Record<string, string> = {
 </script>
 <template>
   <div class="result-heading">
-    <h2><span class="panel-letter">B</span>处理结果 <small>OUTPUT</small></h2>
+    <h2>处理结果</h2>
     <span v-if="completed" class="status-dot">处理完成</span>
   </div>
   <div v-if="busy" class="result-placeholder">
@@ -64,7 +64,7 @@ const states: Record<string, string> = {
     结果将在处理完成后显示
   </div>
   <template v-else-if="result !== null">
-    <template v-if="tool === 'text' && mode !== 'search' && text">
+    <template v-if="tool === 'text' && mode === 'extract' && text">
       <div class="tabs">
         <button :class="{ active: tab === 'text' }" @click="tab = 'text'">
           文本</button
@@ -74,6 +74,7 @@ const states: Record<string, string> = {
         >
           文本块属性
         </button>
+        <slot name="text-actions" />
       </div>
       <p v-if="!text.pages.length" class="empty-note">所选范围没有页面</p>
       <section v-for="page in text.pages" :key="page.page" class="page-result">
@@ -143,8 +144,11 @@ const states: Record<string, string> = {
         </p>
       </section>
     </template>
-    <template v-else-if="tool === 'text' && mode === 'search' && matches"
-      ><p class="result-count">{{ matches.length }} 处匹配</p>
+    <template v-else-if="tool === 'text' && mode !== 'extract' && matches"
+      ><p v-if="matches.length" class="result-count">
+        {{ matches.length }} 处匹配
+      </p>
+      <p v-else class="empty-note">未找到匹配文本</p>
       <button
         v-for="(match, i) in matches"
         :key="i"

@@ -1,5 +1,20 @@
 import { onBeforeUnmount, ref, shallowRef } from "vue";
 import { processPdf, type Field } from "../api/pdf";
+import type { TextResult } from "../types/pdf";
+
+function textDownload(result: TextResult, filename: string) {
+  if (!result.pages.some(({ text }) => text.trim())) return null;
+  const text = result.pages
+    .map(({ page, text }) => `第 ${page} 页\n${text}`)
+    .join("\n\n");
+  const basename = filename.replace(/\.pdf$/i, "") || "文本";
+  return {
+    blob: new Blob([text], { type: "text/plain;charset=utf-8" }),
+    name: basename + ".txt",
+    note: undefined,
+  };
+}
+
 export function useDocument() {
   const file = shallowRef<File | null>(null),
     password = ref(""),
@@ -7,9 +22,12 @@ export function useDocument() {
     error = ref(""),
     result = shallowRef<unknown>(null);
   const completed = ref(false),
-    download = shallowRef<{ url: string; name: string; note?: string } | null>(
-      null,
-    );
+    download = shallowRef<{
+      url: string;
+      name: string;
+      blob: Blob;
+      note?: string;
+    } | null>(null);
   let controller: AbortController | null = null,
     revision = 0;
   function clear() {
@@ -23,22 +41,18 @@ export function useDocument() {
     if (download.value) URL.revokeObjectURL(download.value.url);
     download.value = null;
   }
-  function select(value: File) {
+  function select(value: File | null) {
     clear();
     password.value = "";
-    file.value = null;
-    if (value.size > 50 * 1024 * 1024) {
-      error.value = "PDF 文件不能超过 50 MiB";
-      return;
-    }
-    if (!value.name.toLowerCase().endsWith(".pdf")) {
-      error.value = "请选择 PDF 文件";
-      return;
-    }
     file.value = value;
   }
-  async function execute(endpoint: string, fields: Record<string, Field> = {}) {
-    if (!file.value || busy.value) return;
+  async function execute(
+    endpoint: string,
+    fields: Record<string, Field> = {},
+    sources?: File[],
+  ) {
+    const input = sources ?? file.value;
+    if (!input || busy.value) return;
     const retained = endpoint === "tables/csv" ? result.value : null;
     clear();
     const current = revision;
@@ -47,17 +61,23 @@ export function useDocument() {
     try {
       const response = await processPdf(
         endpoint,
-        file.value,
-        { ...fields, password: password.value },
+        input,
+        sources ? fields : { password: password.value, ...fields },
         controller.signal,
       );
       if (current !== revision) return;
       result.value = response.data ?? retained;
-      if (response.download)
+      const artifact =
+        response.download ??
+        (endpoint === "text" && response.data && !Array.isArray(input)
+          ? textDownload(response.data as TextResult, input.name)
+          : null);
+      if (artifact)
         download.value = {
-          url: URL.createObjectURL(response.download.blob),
-          name: response.download.name,
-          note: response.download.note,
+          url: URL.createObjectURL(artifact.blob),
+          name: artifact.name,
+          blob: artifact.blob,
+          note: artifact.note,
         };
       completed.value = true;
     } catch (reason) {

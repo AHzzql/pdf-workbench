@@ -5,6 +5,23 @@ const paths: Record<string, string> = {
   text: "M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7 M9 16h5",
   tables: "M3 4h18v16H3z M3 9h18 M9 4v16 M3 14h18",
   images: "M3 4h18v16H3z M3 16l5-5 4 4 3-3 6 6 M16 8h.01",
+  annotate: "M4 4h16v12h-9l-5 4v-4H4z M8 8h8 M8 12h5",
+  merge: "M4 3v4c0 4 8 3 8 8v6 M20 3v4c0 4-8 3-8 8 M8 17l4 4 4-4",
+  split:
+    "M12 21v-5c0-5-7-4-7-9V3 M12 16c0-5 7-4 7-9V3 M2 6l3-3 3 3 M16 6l3-3 3 3",
+  organize: "M3 3h7v8H3z M14 3h7v8h-7z M3 15h7v6H3z M14 18h7 M18 15l3 3-3 3",
+  "pdf-to-images":
+    "M3 3h10l3 3v3 M3 3v15h4 M9 11h12v10H9z M9 18l4-4 3 3 2-2 3 3",
+  "images-to-pdf":
+    "M3 3h12v8H3z M3 10l4-4 4 4 M9 14v7h12V10l-4-4 M17 7v4h4 M12 16h6",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0z M15 15l6 6",
+  files: "M3 6h7l2 3h9v11H3z M3 6V4h7l2 2h7",
+  reader:
+    "M12 6v14 M12 6C9 4 6 4 3 5v14c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1z",
+  panel: "M3 4h18v16H3z M9 4v16",
+  fit: "M4 5v14 M20 5v14 M7 12h10 M10 9l-3 3 3 3 M14 9l3 3-3 3",
+  left: "M15 6l-6 6 6 6",
+  right: "M9 6l6 6-6 6",
   encrypt: "M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4 M12 14v3",
   signatures: "M14 4a5 5 0 1 1-2 9l-7 7H2v-3l7-7a5 5 0 0 1 5-6z M16 7h.01",
   watermark: "M12 2S5 10 5 15a7 7 0 0 0 14 0c0-5-7-13-7-13z",

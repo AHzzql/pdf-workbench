@@ -236,7 +236,16 @@ class PdfApiTest {
               if (p.startsWith("/api/v1/pdf/") && !p.startsWith("/api/v1/pdf/ai/"))
                 originalPaths.add(p);
             });
-    assertEquals(11, originalPaths.size());
+    assertEquals(17, originalPaths.size());
+    for (String path : List.of("annotations","pages/merge","pages/split","pages/organize",
+        "convert/pdf-to-images","convert/images-to-pdf"))
+      assertTrue(originalPaths.contains("/api/v1/pdf/" + path));
+    for (String path : List.of("pages/merge","convert/images-to-pdf")) {
+      var files = json.path("paths").path("/api/v1/pdf/"+path).path("post").path("requestBody")
+          .path("content").path("multipart/form-data").path("schema").path("properties").path("files");
+      assertEquals("array", files.path("type").asText());
+      assertEquals("binary", files.path("items").path("format").asText());
+    }
     assertTrue(
         json.path("paths")
             .path("/api/v1/pdf/signatures/sign")

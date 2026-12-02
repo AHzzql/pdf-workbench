@@ -1,12 +1,16 @@
 export type Field = string | number | boolean | Blob | null | undefined;
 export async function processPdf(
   endpoint: string,
-  file: File,
+  input: File | File[],
   fields: Record<string, Field>,
   signal: AbortSignal,
 ) {
   const body = new FormData();
-  body.append("file", file);
+  if (Array.isArray(input)) {
+    for (const file of input) body.append("files", file);
+  } else {
+    body.append("file", input);
+  }
   for (const [name, value] of Object.entries(fields))
     if (value !== null && value !== undefined)
       body.append(name, value instanceof Blob ? value : String(value));

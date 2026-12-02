@@ -19,11 +19,13 @@ function setup() {
 }
 afterEach(() => vi.restoreAllMocks());
 describe("文档任务状态", () => {
-  it("拒绝非 PDF 和超限文件", () => {
+  it("关闭文档时清除当前文件和密码", () => {
     const { state, wrapper } = setup();
-    state.select(new File(["x"], "x.txt"));
+    state.select(new File(["pdf"], "active.pdf"));
+    state.password.value = "old";
+    state.select(null);
     expect(state.file.value).toBeNull();
-    expect(state.error.value).toContain("PDF");
+    expect(state.password.value).toBe("");
     wrapper.unmount();
   });
   it("文件替换后不接受旧响应", async () => {

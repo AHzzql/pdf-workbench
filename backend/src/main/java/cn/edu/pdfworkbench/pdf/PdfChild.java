@@ -64,10 +64,41 @@ public final class PdfChild {
   private String string(String name) { var value=field(name); return value.isNull()||value.isMissingNode()?null:value.asText(); }
   private PdfJobResult execute() throws IOException {
     String password=request.password();
+    if(Set.of("MERGE","IMAGES_TO_PDF").contains(request.operation())) {
+      int count=field("count").intValue();
+      List<Path> sources=java.util.stream.IntStream.range(0,count)
+          .mapToObj(i->directory.resolve("source-"+i)).toList();
+      try(var stream=bounded()) {
+        if(request.operation().equals("MERGE")) {
+          PdfPageTools.merge(sources,request.maxPages(),stream);
+          return success("application/pdf","merged.pdf");
+        }
+        PdfPageTools.imagesToPdf(sources,request.maxPages(),stream);
+        return success("application/pdf","converted.pdf");
+      }
+    }
     int pages; boolean encrypted;
     try(var document=Loader.loadPDF(input.toFile(),password==null?"":password)) {
       pages=document.getNumberOfPages(); encrypted=document.isEncrypted();
       if(pages>request.maxPages()) throw new ApiException(413,"PAGE_LIMIT","文档共 " + pages + " 页，超过当前处理上限 " + request.maxPages() + " 页，请拆分文件后处理");
+      switch(request.operation()) {
+        case "ANNOTATE" -> {
+          try(var stream=bounded()) { PdfPageTools.annotate(document,field("page").intValue(),string("text"),stream); }
+          return success("application/pdf","annotated.pdf");
+        }
+        case "ORGANIZE" -> {
+          try(var stream=bounded()) { PdfPageTools.organize(document,string("pages"),field("rotation").intValue(),stream); }
+          return success("application/pdf","organized.pdf");
+        }
+        case "SPLIT" -> {
+          try(var stream=bounded()) { PdfPageTools.split(document,string("cuts"),stream); }
+          return success("application/zip","split.zip");
+        }
+        case "RENDER_PAGES" -> {
+          try(var stream=bounded()) { PdfPageTools.render(document,string("pages"),string("format"),stream); }
+          return success("application/zip","pages.zip");
+        }
+      }
     } catch(InvalidPasswordException e) { throw PdfProcessingException.password(password,e); }
     return switch(request.operation()) {
       case "TEXT" -> json(PdfTextUtils.extract(input,password,options(TextOptions.class)));

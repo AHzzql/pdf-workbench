@@ -1,25 +1,33 @@
 # PDF Workbench
 
-基于 Vue 3 和 Spring Boot 的 PDF 文档处理平台，提供文档预览、内容提取、安全处理、数字签名和 AI 阅读功能。
+基于 Vue 3 和 Spring Boot 的 PDF 文档处理平台，提供阅读与批注、页面编排、格式转换、内容提取和文档保护。
 
 ## 功能
 
-- PDF 连续预览、页码导航和结果定位
-- 文本提取与正则搜索
+- PDF 连续预览、页码跳转、适应宽度和检索结果定位
+- 文本提取与分页 TXT 下载、关键词及正则搜索
+- 在指定页添加 PDF 文字便签；可在阅读器中打开下载结果并查看便签
+- 多份 PDF 按文件顺序合并、按切分位置拆分、用缩略图重排和移除页面、按角度旋转保留页
+- PNG、JPEG 按顺序组成 PDF；PDF 选定页以 144 DPI 转成 PNG 或 JPEG 并打包
 - 表格识别与 CSV 导出
 - 图片及原始资源导出
 - PDF 加密与权限设置
 - 数字签名、验签和签名移除
 - 文字及图片水印
 - 元数据、书签、批注和 XMP 信息读取
+- 文件库、阅读或页面编辑画布、工具目录；可用 Ctrl/Cmd + K 搜索工具
 - 游客模式、账户会话和独立聊天记录
 - AI 文档概览、问答、章节导航和历史会话
+
+## 工作台
+
+Vue 工作台按 [Stirling-PDF 工作台界面](https://www.stirling.com/images/changelog/editor-workbench.webp)的左侧文件栏、中央文档画布、右侧工具目录布局实现，使用本地品牌和本地 PDF API。打开的文件可在本次工作台会话中切换使用。处理生成新文件，不改写原件；PDF 结果可下载或在工作台继续打开。页面转换导出的是整页图像，图片提取工具导出的是 PDF 中嵌入的图像资源。
 
 ## 技术栈
 
 | 层级 | 技术 |
 |---|---|
-| 前端 | Vue 3、TypeScript、Vite、PDF.js |
+| 前端 | Vue 3、TypeScript、Vite、PDF.js、原生 CSS 设计令牌 |
 | 后端 | Java 21、Spring Boot、Apache PDFBox |
 | 数据 | PostgreSQL、Redis、Elasticsearch |
 | 异步任务 | RabbitMQ、独立 Worker |
@@ -38,7 +46,24 @@ nginx.conf               网关与静态资源配置
 .env.example             环境变量模板
 ```
 
-## Docker 部署
+## 新版并行部署（Stirling）
+
+新版入口为 [127.0.0.1:5182](http://127.0.0.1:5182)，原版仍使用 [127.0.0.1:5173](http://127.0.0.1:5173)。新版使用 Compose 项目 `pdf-workbench-stirling`、独立镜像标签、网络、数据卷和登录 Cookie；数据库和管理端口不对宿主机开放。默认不启用 AI 模型，独立的模型密钥填写在 `STIRLING_AI_API_KEY`。
+
+使用 Docker Compose 2.24.4 或以上版本。复制 `.env.stirling.example` 为 `.env.stirling.local`，填写新版凭据；发布构建可将 `STIRLING_IMAGE_TAG` 设为提交短哈希。
+
+```text
+docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compose.yml -f compose.stirling.yml build gateway web
+docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compose.yml -f compose.stirling.yml up -d --no-build --wait gateway worker
+```
+
+仅停止新版并保留其数据：
+
+```text
+docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compose.yml -f compose.stirling.yml stop
+```
+
+## 原版 Docker 部署
 
 安装 Docker Engine 和 Docker Compose，复制环境变量模板，填写随机密码和有效的 `AI_API_KEY`：
 
@@ -130,7 +155,10 @@ npm --prefix frontend run test:gateway
 
 ## 处理限制
 
-- 上传 PDF 最大 50 MiB
+- 单份源文件最大 50 MiB；合并或图片转 PDF 每次最多 20 份、合计 50 MiB
 - 普通 PDF 工具最多处理 300 页
+- 单页渲染或导入的图片最多 1600 万像素；照片转 PDF 保持比例，页面不大于同方向的 A4 边界
+- 批注、合并、拆分和整理仅接受未加密、未签名的 PDF；合并、拆分和整理暂不支持含交互表单的 PDF
+- 格式转换只包含 PNG、JPEG 与 PDF 之间的转换
 - AI 阅读最多处理 200 页
 - 扫描件不执行 OCR

@@ -1,9 +1,16 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import path from "node:path";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 const fixture = path.resolve("../backend/target/verification/api-sample.pdf");
+async function openTool(page: Page, name: string) {
+  await page.getByRole("button", { name: "全部工具" }).click();
+  await page
+    .getByRole("navigation", { name: "文档工具" })
+    .getByRole("link", { name, exact: true })
+    .click();
+}
 test("证书签署页面生成可验证的签名", async ({ page }) => {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), "pdf-ui-test-"));
   try {
@@ -84,7 +91,7 @@ test("上传、文本、搜索、表格、图片、元数据与下载闭环", as
   await expect(page.locator(".match-card").first()).toContainText("Alpha");
   await page.locator(".match-card").first().click();
   await expect(page.locator(".highlight").first()).toBeVisible();
-  await page.getByRole("link", { name: "表格提取" }).click();
+  await openTool(page, "表格提取");
   await page.getByRole("button", { name: "解析表格" }).click();
   await expect(page.locator(".table-scroll")).toContainText("42");
   await page.screenshot({ path: "test-results/03-table.png", fullPage: true });
@@ -93,10 +100,10 @@ test("上传、文本、搜索、表格、图片、元数据与下载闭环", as
   const download = page.waitForEvent("download");
   await page.getByRole("link", { name: /下载处理结果/ }).click();
   expect((await download).suggestedFilename()).toBe("table.csv");
-  await page.getByRole("link", { name: "图片提取" }).click();
+  await openTool(page, "图片提取");
   await page.getByRole("button", { name: "提取图片" }).click();
   await expect(page.locator(".download-card")).toContainText("images.zip");
-  await page.getByRole("link", { name: "文档信息" }).click();
+  await openTool(page, "文档信息");
   await page.getByRole("button", { name: "读取信息" }).click();
   await expect(page.locator(".metadata").first()).toContainText("API sample");
   await expect(page.locator(".info-summary strong").first()).toHaveText("1");
@@ -108,11 +115,11 @@ test("加密、水印、验签与移除页面", async ({ page }) => {
   await page.getByLabel("所有者密码").fill("owner");
   await page.getByRole("button", { name: "加密文档" }).click();
   await expect(page.locator(".download-card")).toContainText("encrypted.pdf");
-  await page.getByRole("link", { name: "文档水印" }).click();
+  await openTool(page, "文档水印");
   await page.getByLabel("水印文字").fill("内部资料");
   await page.getByRole("button", { name: "添加水印" }).click();
   await expect(page.locator(".download-card")).toContainText("watermarked.pdf");
-  await page.getByRole("link", { name: "数字签名" }).click();
+  await openTool(page, "数字签名");
   await page.getByRole("button", { name: "验证签名" }).click();
   await expect(page.locator(".empty-note")).toContainText("没有数字签名");
   await page
