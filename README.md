@@ -47,6 +47,18 @@ nginx.conf               网关与静态资源配置
 .env.example             环境变量模板
 ```
 
+## 新前端 PRESS（frontend-v2）
+
+`frontend-v2/` 是一次完整重写（React 19 + TypeScript + Vite），与 `frontend/`（Vue 3）并行保留，接口沿用同一套后端。
+
+```text
+npm --prefix frontend-v2 install
+npm --prefix frontend-v2 run dev      # http://127.0.0.1:5174，/api 代理到 8080
+npm --prefix frontend-v2 test         # Playwright 用例
+```
+
+设计语言、目录结构与接口对照见 [frontend-v2/README.md](frontend-v2/README.md)，决策记录见 `docs/plans/2026-11-21-press-frontend-rewrite.md`。
+
 ## 新版并行部署（Stirling）
 
 新版入口为 [127.0.0.1:5182](http://127.0.0.1:5182)，原版仍使用 [127.0.0.1:5173](http://127.0.0.1:5173)。新版使用 Compose 项目 `pdf-workbench-stirling`、独立镜像标签、网络、数据卷和登录 Cookie；数据库和管理端口不对宿主机开放。新版应用镜像包含 LibreOffice Writer 及中西文字体。默认不启用 AI 模型，独立的模型密钥填写在 `STIRLING_AI_API_KEY`。

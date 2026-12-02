@@ -1,0 +1,71 @@
+/*
+ * PRESS — 印制车间设计令牌
+ * 四色印刷母题：纸、墨、一版蓝、一版朱。
+ */
+
+:root {
+  /* 纸 */
+  --paper: #f3eee3;
+  --paper-2: #e9e2d2;
+  --paper-3: #dbd2bd;
+  --sheet: #fffdf8;
+
+  /* 墨 */
+  --ink: #17140f;
+  --ink-2: #3a352c;
+  --ink-3: #6a6355;
+  --ink-4: #978e7c;
+
+  /* 印版色 */
+  --blue: #1b3fe0;
+  --blue-deep: #122a9e;
+  --red: #ff4a1f;
+  --red-deep: #c9330f;
+  --green: #1f7a4d;
+
+  /* 线 */
+  --hair: rgba(23, 20, 15, 0.22);
+  --hair-soft: rgba(23, 20, 15, 0.1);
+  --rule: 2px solid var(--ink);
+
+  /* 硬阴影：凸版印刷的错位投影 */
+  --shadow-hard: 5px 5px 0 var(--ink);
+  --shadow-hard-sm: 3px 3px 0 var(--ink);
+  --shadow-paper: 8px 8px 0 rgba(23, 20, 15, 0.22);
+  --shadow-lift: 10px 12px 40px -18px rgba(23, 20, 15, 0.55);
+
+  /* 尺度 */
+  --dock-w: 94px;
+  --ticket-w: 376px;
+  --mast-h: 64px;
+  --r: 2px;
+
+  /* 字体 */
+  --f-display: "Fraunces Variable", "Songti SC", "Noto Serif SC", Georgia, serif;
+  --f-ui: "Archivo Variable", "PingFang SC", "Microsoft YaHei UI", "Hiragino Sans GB",
+    system-ui, sans-serif;
+  --f-mono: "Space Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+
+  /* 纹理 */
+  --halftone: radial-gradient(
+    circle at 1px 1px,
+    rgba(23, 20, 15, 0.16) 1px,
+    transparent 1.3px
+  );
+  --halftone-blue: radial-gradient(
+    circle at 1px 1px,
+    rgba(27, 63, 224, 0.35) 1px,
+    transparent 1.4px
+  );
+
+  /* 动效 */
+  --ease: cubic-bezier(0.2, 0.9, 0.2, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (max-width: 1280px) {
+  :root {
+    --dock-w: 82px;
+    --ticket-w: 336px;
+  }
+}
