@@ -1,22 +1,22 @@
 name: pdf-workbench
 
 x-app-environment: &app-environment
-  DATABASE_URL: jdbc:postgresql://postgres:5432/pdf_workbench
-  DATABASE_USER: pdf_workbench
+  DATABASE_URL: ${DATABASE_URL:-jdbc:postgresql://postgres:5432/${POSTGRES_DB:-pdf_workbench}}
+  DATABASE_USER: ${POSTGRES_USER:-pdf_workbench}
   DATABASE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-  REDIS_HOST: redis
-  REDIS_PORT: 6379
-  REDIS_USER: workbench
+  REDIS_HOST: ${REDIS_HOST:-redis}
+  REDIS_PORT: ${REDIS_PORT:-6379}
+  REDIS_USER: ${REDIS_USER:-workbench}
   REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD is required}
-  RABBITMQ_HOST: rabbitmq
-  RABBITMQ_PORT: 5672
-  RABBITMQ_USER: workbench
+  RABBITMQ_HOST: ${RABBITMQ_HOST:-rabbitmq}
+  RABBITMQ_PORT: ${RABBITMQ_PORT:-5672}
+  RABBITMQ_USER: ${RABBITMQ_USER:-workbench}
   RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
-  RABBITMQ_VHOST: workbench
-  ELASTIC_URL: http://elasticsearch:9200
-  ELASTIC_USER: elastic
+  RABBITMQ_VHOST: ${RABBITMQ_VHOST:-workbench}
+  ELASTIC_URL: ${ELASTIC_URL:-http://elasticsearch:9200}
+  ELASTIC_USER: ${ELASTIC_USER:-elastic}
   ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required}
-  S3_ENDPOINT: http://objects:8333
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://objects:8333}
   S3_ACCESS_KEY: ${S3_ACCESS_KEY:?S3_ACCESS_KEY is required}
   S3_SECRET_KEY: ${S3_SECRET_KEY:?S3_SECRET_KEY is required}
   S3_BUCKET: pdf-workbench-private
@@ -45,7 +45,7 @@ services:
       context: .
       target: gateway
     ports:
-      - "127.0.0.1:5173:80"
+      - "127.0.0.1:${WORKBENCH_PORT:-5173}:80"
     depends_on:
       web:
         condition: service_healthy
@@ -103,18 +103,18 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_DB: pdf_workbench
-      POSTGRES_USER: pdf_workbench
+      POSTGRES_DB: ${POSTGRES_DB:-pdf_workbench}
+      POSTGRES_USER: ${POSTGRES_USER:-pdf_workbench}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:15432:5432"
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"
     restart: unless-stopped
     mem_limit: 512m
     pids_limit: 128
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "pdf_workbench", "-d", "pdf_workbench"]
+      test: ["CMD", "pg_isready", "-U", "${POSTGRES_USER:-pdf_workbench}", "-d", "${POSTGRES_DB:-pdf_workbench}"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -135,7 +135,7 @@ services:
       - default
       - "off"
       - --user
-      - workbench
+      - ${REDIS_USER:-workbench}
       - "on"
       - ">${REDIS_PASSWORD:?REDIS_PASSWORD is required}"
       - "~*"
@@ -145,12 +145,12 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "127.0.0.1:16379:6379"
+      - "127.0.0.1:${REDIS_HOST_PORT:-16379}:6379"
     restart: unless-stopped
     mem_limit: 256m
     pids_limit: 128
     healthcheck:
-      test: ["CMD", "redis-cli", "--user", "workbench", "ping"]
+      test: ["CMD", "redis-cli", "--user", "${REDIS_USER:-workbench}", "ping"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -168,12 +168,12 @@ services:
     volumes:
       - elasticsearch_data:/usr/share/elasticsearch/data
     ports:
-      - "127.0.0.1:19200:9200"
+      - "127.0.0.1:${ELASTIC_HOST_PORT:-19200}:9200"
     restart: unless-stopped
     mem_limit: 2g
     pids_limit: 1024
     healthcheck:
-      test: ["CMD-SHELL", 'curl -fs -u "elastic:$$ELASTIC_PASSWORD" "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s" > /dev/null']
+      test: ["CMD-SHELL", 'curl -fs -u "${ELASTIC_USER:-elastic}:$$ELASTIC_PASSWORD" "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s" > /dev/null']
       interval: 10s
       timeout: 8s
       retries: 20
@@ -183,20 +183,24 @@ services:
     entrypoint: ["/usr/share/kibana/node/default/bin/node", "-e"]
     command:
       - |
-        const {ELASTIC_PASSWORD, KIBANA_SYSTEM_PASSWORD} = process.env;
-        fetch("http://elasticsearch:9200/_security/user/kibana_system/_password", {
+        const {ELASTIC_URL, ELASTIC_USER, ELASTIC_PASSWORD, KIBANA_SYSTEM_USER, KIBANA_SYSTEM_PASSWORD} = process.env;
+        const endpoint = ELASTIC_URL.replace(/\/+$/, "") + "/_security/user/" + encodeURIComponent(KIBANA_SYSTEM_USER) + "/_password";
+        fetch(endpoint, {
           method: "POST",
           headers: {
-            Authorization: "Basic " + Buffer.from("elastic:" + ELASTIC_PASSWORD).toString("base64"),
+            Authorization: "Basic " + Buffer.from(ELASTIC_USER + ":" + ELASTIC_PASSWORD).toString("base64"),
             "Content-Type": "application/json"
           },
           body: JSON.stringify({password: KIBANA_SYSTEM_PASSWORD}),
           signal: AbortSignal.timeout(15000)
         }).then(response => {
-          if (!response.ok) throw new Error("kibana_system setup failed: HTTP " + response.status);
+          if (!response.ok) throw new Error("Kibana service account setup failed: HTTP " + response.status);
         }).catch(error => { console.error(error.message); process.exitCode = 1; });
     environment:
+      ELASTIC_URL: ${ELASTIC_URL:-http://elasticsearch:9200}
+      ELASTIC_USER: ${ELASTIC_USER:-elastic}
       ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?ELASTIC_PASSWORD is required}
+      KIBANA_SYSTEM_USER: ${KIBANA_SYSTEM_USER:-kibana_system}
       KIBANA_SYSTEM_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?KIBANA_SYSTEM_PASSWORD is required}
     depends_on:
       elasticsearch:
@@ -206,12 +210,12 @@ services:
   kibana:
     image: docker.elastic.co/kibana/kibana:9.5.5
     environment:
-      ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
-      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_HOSTS: '["${ELASTIC_URL:-http://elasticsearch:9200}"]'
+      ELASTICSEARCH_USERNAME: ${KIBANA_SYSTEM_USER:-kibana_system}
       ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD:?KIBANA_SYSTEM_PASSWORD is required}
       TELEMETRY_ENABLED: "false"
     ports:
-      - "127.0.0.1:15601:5601"
+      - "127.0.0.1:${KIBANA_HOST_PORT:-15601}:5601"
     depends_on:
       kibana-init:
         condition: service_completed_successfully
@@ -222,9 +226,9 @@ services:
     image: rabbitmq:4-alpine
     hostname: ${RABBITMQ_NODE_HOSTNAME:-rabbitmq}
     environment:
-      RABBITMQ_DEFAULT_USER: workbench
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-workbench}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
-      RABBITMQ_DEFAULT_VHOST: workbench
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-workbench}
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: +S 2:2
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
@@ -232,8 +236,8 @@ services:
       - source: rabbitmq-plugins
         target: /etc/rabbitmq/enabled_plugins
     ports:
-      - "127.0.0.1:5672:5672"
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:${RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:${RABBITMQ_MANAGEMENT_HOST_PORT:-15672}:15672"
     restart: unless-stopped
     mem_limit: 512m
     pids_limit: 256
@@ -275,7 +279,7 @@ services:
     volumes:
       - object_data:/data
     ports:
-      - "127.0.0.1:18333:8333"
+      - "127.0.0.1:${S3_HOST_PORT:-18333}:8333"
     restart: unless-stopped
     mem_limit: 512m
     pids_limit: 256
@@ -288,13 +292,13 @@ services:
   objects-admin:
     image: chrislusf/seaweedfs:4.48
     entrypoint: ["weed"]
-    command: ["admin", "-master=objects:9333", "-ip=0.0.0.0", "-dataDir=/data", "-iceberg.port=0", "-lance.port=0"]
+    command: ["admin", "-master=${SEAWEED_MASTER_ADDRESS:-objects:9333}", "-ip=0.0.0.0", "-dataDir=/data", "-iceberg.port=0", "-lance.port=0"]
     environment:
-      WEED_ADMIN_USER: admin
+      WEED_ADMIN_USER: ${SEAWEED_ADMIN_USER:-admin}
       WEED_ADMIN_PASSWORD: ${SEAWEED_ADMIN_PASSWORD:?SEAWEED_ADMIN_PASSWORD is required}
     networks: [default, object-storage]
     ports:
-      - "127.0.0.1:23646:23646"
+      - "127.0.0.1:${SEAWEED_ADMIN_HOST_PORT:-23646}:23646"
     volumes:
       - objects_admin_data:/data
     depends_on:
@@ -306,10 +310,13 @@ services:
   objects-init:
     image: chrislusf/seaweedfs:4.48
     entrypoint: ["/bin/sh", "-ec"]
+    environment:
+      SEAWEED_MASTER_ADDRESS: ${SEAWEED_MASTER_ADDRESS:-objects:9333}
+      SEAWEED_FILER_ADDRESS: ${SEAWEED_FILER_ADDRESS:-objects:8888}
     command:
       - |
         printf 's3.bucket.create -name pdf-workbench-private -owner workbench\nexit\n' |
-          weed shell -master=objects:9333 -filer=objects:8888 2>&1 |
+          weed shell "-master=$$SEAWEED_MASTER_ADDRESS" "-filer=$$SEAWEED_FILER_ADDRESS" 2>&1 |
           grep -Eq 'created bucket pdf-workbench-private|already exists'
     depends_on:
       objects:

@@ -15,7 +15,7 @@ services:
   gateway:
     image: pdf-workbench-stirling-gateway:${STIRLING_IMAGE_TAG:?Set STIRLING_IMAGE_TAG in the Stirling environment file}
     ports: !override
-      - "127.0.0.1:5182:80"
+      - "127.0.0.1:${WORKBENCH_PORT:-5182}:80"
 
   web:
     image: pdf-workbench-stirling-app:${STIRLING_IMAGE_TAG}
@@ -36,7 +36,7 @@ services:
   elasticsearch:
     ports: !reset []
   rabbitmq:
-    hostname: stirling-rabbitmq
+    hostname: ${RABBITMQ_NODE_HOSTNAME:-stirling-rabbitmq}
     ports: !reset []
   objects:
     ports: !reset []
