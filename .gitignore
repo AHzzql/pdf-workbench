@@ -31,8 +31,12 @@ __pycache__/
 /docs/templates/XUTAutumn2026StudentProjectBrief.docx
 /docs/templates/XUTAutumn2026StudentProjectBrief_NoAI_NoSchoolHeader.docx
 
-# Local project reports, design artifacts, and development state.
-/docs/
+# Track public product documentation only; other local document trees stay private.
+/docs/*
+!/docs/architecture.md
+!/docs/assets/
+/docs/assets/*
+!/docs/assets/paperwork-workbench.png
 /DEV_STATE.md
 /output/
 /tools/

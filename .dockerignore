@@ -6,11 +6,15 @@
 .env.local
 .env.*.local
 backend/target
+backend/config/application-local.yml
+backend/src/main/resources/application-local.yml
 frontend/node_modules
 frontend/dist
 frontend/coverage
 frontend/test-results
 frontend/playwright-report
+frontend-v2
+desktop
 docs
 output
 tools
