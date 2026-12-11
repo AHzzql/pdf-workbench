@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- PDF-to-Word conversion rebuilds editable tables, preserves embedded pictures, and transfers PDF sticky notes to Word comments.
+
 ## 2.0.0
 
 - Windows x64 installer and portable package include an independent Electron renderer and the complete Vue workbench.
