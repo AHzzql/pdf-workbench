@@ -23,7 +23,7 @@ The current interface is in Simplified Chinese. Scans are not OCR-processed, and
 Use Docker with Compose **2.24.4 or newer**. In a fresh checkout of the Paperwork branch:
 
 ```bash
-git clone --branch codex/feature-stirling-pdf-tools https://github.com/AHzzql/pdf-workbench.git
+git clone --branch feature/stirling-pdf-tools https://github.com/AHzzql/pdf-workbench.git
 cd pdf-workbench
 cp .env.stirling.example .env.stirling.local
 ```
@@ -45,7 +45,7 @@ Get the **Windows x64 installer** from [Releases](https://github.com/AHzzql/pdf-
 
 [Architecture and deployment](docs/architecture.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
-- **Backend:** Java 21 and Maven; PDF processing uses Apache PDFBox, with LibreOffice Writer in the Docker image for DOCX conversion.
+- **Backend:** Java 25 and Maven. Apache PDFBox handles PDF operations; Stirling Office Convert rebuilds editable DOCX text and tables and retains images. LibreOffice Writer handles Word-to-PDF in the full Docker image.
 - **Workbench:** Vue, TypeScript, and PDF.js. Docker and Windows packages build this frontend.
 - **PRESS:** a separate [React frontend](frontend-v2/README.md) with its own build and dev server; not included in the stable desktop release.
 - **Desktop:** Electron with packaged workbench assets, using the same application APIs as the web frontend.

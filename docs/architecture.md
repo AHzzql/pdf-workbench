@@ -7,6 +7,7 @@ Paperwork uses a shared API for its web workbench and Windows client. The Docker
 | Vue and PDF.js | Document preview, page editing controls, and tool workflows |
 | Spring Boot and PDFBox | PDF operations, sessions, and application APIs |
 | LibreOffice Writer | DOCX-to-PDF conversion in the full application image |
+| Stirling Office Convert | Rebuilds PDF text and tables as editable DOCX and carries over pictures, in the bounded PDF worker on Java 25. Scan images are preserved without OCR; PDF text notes become Word comments. |
 | RabbitMQ and worker | Asynchronous document processing |
 | PostgreSQL, Redis, Elasticsearch | Persistent records, sessions, and search data |
 | SeaweedFS (S3 API) | Private file objects accessed by the application |

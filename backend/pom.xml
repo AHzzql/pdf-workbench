@@ -12,11 +12,18 @@
     <version>1.1.0</version>
     <name>pdf-workbench</name>
     <properties>
-        <java.version>21</java.version>
+        <java.version>25</java.version>
         <pdfbox.version>3.0.8</pdfbox.version>
         <bouncycastle.version>1.83</bouncycastle.version>
         <aws-sdk.version>2.56.0</aws-sdk.version>
+        <test.excluded-tags>compose</test.excluded-tags>
     </properties>
+    <repositories>
+        <repository>
+            <id>stirling</id>
+            <url>https://maven.stirlingpdf.com</url>
+        </repository>
+    </repositories>
     <dependencies>
         <dependency>
             <groupId>software.amazon.awssdk</groupId>
@@ -116,6 +123,17 @@
             <version>6.0.0</version>
         </dependency>
         <dependency>
+            <groupId>com.stirling</groupId>
+            <artifactId>stirling-office-convert</artifactId>
+            <version>0.5.0</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>commons-logging</groupId>
+                    <artifactId>commons-logging</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
@@ -138,8 +156,17 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <argLine>-Dfile.encoding=UTF-8</argLine>
+                    <excludedGroups>${test.excluded-tags}</excludedGroups>
                 </configuration>
             </plugin>
         </plugins>
     </build>
+    <profiles>
+        <profile>
+            <id>integration</id>
+            <properties>
+                <test.excluded-tags></test.excluded-tags>
+            </properties>
+        </profile>
+    </profiles>
 </project>

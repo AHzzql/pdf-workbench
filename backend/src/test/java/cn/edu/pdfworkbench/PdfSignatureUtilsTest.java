@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.edu.pdfworkbench.model.SigningOptions;
 import cn.edu.pdfworkbench.util.PdfSignatureUtils;
 import java.awt.Color;
+import java.io.IOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,11 +23,18 @@ import org.bouncycastle.asn1.x500.X500Name;
 import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
 import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
 import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class PdfSignatureUtilsTest {
+  private static final Path EVIDENCE = Path.of("target", "verification");
   @TempDir Path directory;
+
+  @BeforeAll
+  static void createEvidenceDirectory() throws IOException {
+    Files.createDirectories(EVIDENCE);
+  }
 
   X509Certificate certificate(Path file) throws Exception {
     return certificate(file, Instant.now().minusSeconds(3600), Instant.now().plusSeconds(86400));
@@ -205,12 +213,11 @@ class PdfSignatureUtilsTest {
           new org.apache.pdfbox.text.PDFTextStripper().getText(document).contains("Signed report"));
       assertTrue(document.getPage(0).getAnnotations().isEmpty());
     }
-    Path evidence = Files.createDirectories(Path.of("target", "verification"));
     Files.copy(
-        signed, evidence.resolve("signed.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        signed, EVIDENCE.resolve("signed.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     Files.copy(
         removed,
-        evidence.resolve("removed.pdf"),
+        EVIDENCE.resolve("removed.pdf"),
         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
   }
 
@@ -403,7 +410,7 @@ class PdfSignatureUtilsTest {
     byte[] replacement = ("/unknown" + " ".repeat(token.length() - 8)).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     System.arraycopy(replacement, 0, changed, position, replacement.length);
     Path unsupported = Files.write(directory.resolve("unsupported.pdf"), changed);
-    Files.copy(unsupported, Path.of("target", "verification", "unsupported-signature.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    Files.copy(unsupported, EVIDENCE.resolve("unsupported-signature.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     var unknown = PdfSignatureUtils.verify(unsupported, null, List.of()).getFirst();
     assertEquals("UNKNOWN", unknown.integrity());
     assertEquals(Boolean.FALSE, unknown.hasLaterRevision());
@@ -447,7 +454,7 @@ class PdfSignatureUtilsTest {
       form.getFields().add(field);
       document.save(file.toFile());
     }
-    Files.copy(file, Path.of("target", "verification", "malformed-signature.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+    Files.copy(file, EVIDENCE.resolve("malformed-signature.pdf"), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     var result = PdfSignatureUtils.verify(file, null, List.of()).getFirst();
     assertEquals("INVALID", result.integrity());
     assertNull(result.hasLaterRevision());

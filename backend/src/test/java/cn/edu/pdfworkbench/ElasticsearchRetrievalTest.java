@@ -15,6 +15,7 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
+@Tag("compose")
 class ElasticsearchRetrievalTest {
   static final TestServices DATABASE = new TestServices();
   @AfterAll static void close() { DATABASE.close(); }

@@ -90,7 +90,7 @@ export const tools = [
     id: "pdf-to-word",
     group: "convert",
     title: "PDF 转 Word",
-    hint: "将 PDF 可提取文字按页和段落导出为可编辑 DOCX。",
+    hint: "将 PDF 转为 DOCX，重建可编辑的文字和表格，并保留图片。便签可在 Word 的「审阅」中查看；扫描页保留图像，不做 OCR。",
     action: "导出 Word",
     operation: true,
   },

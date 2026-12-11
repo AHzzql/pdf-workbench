@@ -2,7 +2,6 @@ package cn.edu.pdfworkbench;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
-import java.nio.file.*;
 import java.sql.DriverManager;
 import java.util.*;
 import org.flywaydb.core.Flyway;
@@ -19,13 +18,7 @@ final class TestServices implements AutoCloseable {
 
   TestServices() {
     try {
-      Path file = Path.of(".env");
-      if (!Files.isRegularFile(file)) file = Path.of("../.env");
-      credentials = new HashMap<>();
-      for (String line : Files.readAllLines(file)) {
-        var pair = line.split("=", 2);
-        if (pair.length == 2) credentials.put(pair[0], pair[1]);
-      }
+      credentials = ComposeTestSettings.environment();
       try (var connection = DriverManager.getConnection(baseUrl(), "pdf_workbench", password());
           var statement = connection.createStatement()) {
         statement.execute("CREATE SCHEMA " + schema);
@@ -89,6 +82,7 @@ final class TestServices implements AutoCloseable {
     properties.add("spring.rabbitmq.password", () -> credentials.get("RABBITMQ_PASSWORD"));
     properties.add("search.password", () -> searchSettings().password());
     properties.add("search.alias", () -> searchSettings().alias());
+    properties.add("storage.endpoint", () -> objectSettings().endpoint());
     properties.add("storage.access-key", () -> credentials.get("S3_ACCESS_KEY"));
     properties.add("storage.secret-key", () -> credentials.get("S3_SECRET_KEY"));
     properties.add("spring.config.import", () -> "optional:classpath:test-no-local.yml");

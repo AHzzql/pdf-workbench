@@ -11,6 +11,7 @@ import org.junit.jupiter.api.*;
 import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.connection.ConnectionFactory;
 
+@Tag("compose")
 class TaskDeadLettersTest {
   static final TestServices DATABASE=new TestServices();
   final TaskSettings settings=new TaskSettings("pdf-workbench.archive","web",30,128,3,900);

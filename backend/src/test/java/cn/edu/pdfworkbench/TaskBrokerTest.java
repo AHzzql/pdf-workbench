@@ -9,6 +9,7 @@ import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.core.*;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
+@Tag("compose")
 class TaskBrokerTest {
   TestServices database;
   AnnotationConfigApplicationContext context;

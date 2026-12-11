@@ -5,14 +5,14 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-FROM maven:3.9.11-eclipse-temurin-21 AS backend-build
+FROM maven:3.9.15-eclipse-temurin-25 AS backend-build
 WORKDIR /build/backend
 COPY backend/pom.xml ./
 RUN mvn -q -DskipTests dependency:go-offline
 COPY backend/src ./src
 RUN mvn -q -DskipTests package
 
-FROM eclipse-temurin:21-jre-jammy AS app
+FROM eclipse-temurin:25-jre-jammy AS app
 ARG WITH_WORD_CONVERSION=false
 RUN set -eu; \
     apt-get update; \

@@ -10,6 +10,7 @@ import cn.edu.pdfworkbench.tasks.TaskSettings;
 import java.util.*;
 import org.junit.jupiter.api.*;
 
+@Tag("compose")
 class IndexMaintenanceTest {
   static final TestServices DATABASE = new TestServices();
   @AfterAll static void close() { DATABASE.close(); }

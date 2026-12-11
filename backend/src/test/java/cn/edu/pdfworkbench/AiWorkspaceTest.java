@@ -8,9 +8,11 @@ import cn.edu.pdfworkbench.exception.ApiException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.*;
 import java.util.*;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@Tag("compose")
 class AiWorkspaceTest {
   @TempDir Path root;
 

@@ -68,7 +68,7 @@ public class PageToolsController {
   }
 
   @PostMapping(value = "/convert/pdf-to-word", produces = WordConversionUtils.DOCX_MIME)
-  @Operation(summary = "将 PDF 中可提取的文字按页和段落导出为可编辑 DOCX")
+  @Operation(summary = "将 PDF 的文字、表格和图片转换为 DOCX")
   public void pdfToWord(@RequestPart MultipartFile file, @RequestParam(required = false) String password,
       @RequestParam(required = false) String pages, HttpServletResponse response) throws IOException {
     service.pdfToWord(file, password, pages, response);

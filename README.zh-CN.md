@@ -23,7 +23,7 @@
 安装 Docker 和 **Docker Compose 2.24.4 或更高版本**。在新检出的目录中：
 
 ```bash
-git clone --branch codex/feature-stirling-pdf-tools https://github.com/AHzzql/pdf-workbench.git
+git clone --branch feature/stirling-pdf-tools https://github.com/AHzzql/pdf-workbench.git
 cd pdf-workbench
 cp .env.stirling.example .env.stirling.local
 ```

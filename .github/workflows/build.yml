@@ -2,9 +2,9 @@ name: Build
 
 on:
   push:
-    branches: [codex/feature-stirling-pdf-tools]
+    branches: [feature/stirling-pdf-tools]
   pull_request:
-    branches: [codex/feature-stirling-pdf-tools]
+    branches: [feature/stirling-pdf-tools]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
           cache: maven
           cache-dependency-path: backend/pom.xml
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -29,7 +29,7 @@ jobs:
           cache-dependency-path: |
             frontend/package-lock.json
             frontend-v2/package-lock.json
-      - run: mvn -B -f backend/pom.xml -DskipTests package
+      - run: mvn -B -f backend/pom.xml package
       - run: |
           npm --prefix frontend ci
           npm --prefix frontend run build

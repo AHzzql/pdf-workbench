@@ -14,6 +14,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+@Tag("compose")
 class LegacyDataImportTest {
   @TempDir Path root;
   final ObjectMapper json = new ObjectMapper();

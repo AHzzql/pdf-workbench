@@ -2,6 +2,7 @@ package cn.edu.pdfworkbench.storage;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import cn.edu.pdfworkbench.ComposeTestSettings;
 import cn.edu.pdfworkbench.exception.ApiException;
 import com.sun.net.httpserver.HttpServer;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,7 @@ import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import software.amazon.awssdk.core.sync.RequestBody;
@@ -18,14 +20,7 @@ class S3ObjectStoreTest {
   @TempDir Path directory;
 
   private S3Settings local() throws Exception {
-    Path file = Path.of("../.env");
-    if (!Files.isRegularFile(file)) file = Path.of(".env");
-    var env = new HashMap<String, String>();
-    for (var line : Files.readAllLines(file)) {
-      var pair = line.split("=", 2);
-      if (pair.length == 2) env.put(pair[0], pair[1]);
-    }
-    return S3Settings.environment(env);
+    return S3Settings.environment(ComposeTestSettings.environment());
   }
 
   private S3ObjectStore.Key key(S3ObjectStore.Kind kind) {
@@ -37,6 +32,7 @@ class S3ObjectStoreTest {
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
   }
 
+  @Tag("compose")
   @Test void privateDeploymentAndIndependentClients() throws Exception {
     var settings = local();
     ObjectStoreProbe.write(settings, directory);
@@ -44,6 +40,7 @@ class S3ObjectStoreTest {
     finally { ObjectStoreProbe.delete(settings, directory); }
   }
 
+  @Tag("compose")
   @Test void pdfTransferUsesIndependentLocalDirectories() throws Exception {
     var source = directory.resolve("source.pdf");
     Files.writeString(source, "%PDF-test-object\n");
@@ -58,6 +55,7 @@ class S3ObjectStoreTest {
     }
   }
 
+  @Tag("compose")
   @Test void digestAndLengthCorruptionRemoveOnlyPartialDownloads() throws Exception {
     var source = directory.resolve("source.json");
     Files.writeString(source, "{\"text\":\"original\"}");
@@ -79,6 +77,7 @@ class S3ObjectStoreTest {
     }
   }
 
+  @Tag("compose")
   @Test void storageRejectsIncorrectUploadChecksum() throws Exception {
     var source = directory.resolve("source.json");
     Files.writeString(source, "{\"checksum\":true}");
@@ -91,6 +90,7 @@ class S3ObjectStoreTest {
     }
   }
 
+  @Tag("compose")
   @Test void conditionalConcurrentWritesPublishExactlyOneContent() throws Exception {
     var a = Files.writeString(directory.resolve("a"), "first-writer");
     var b = Files.writeString(directory.resolve("b"), "other-writer");
@@ -119,6 +119,7 @@ class S3ObjectStoreTest {
     catch (ApiException e) { if (e.status() == 409) return 0; throw e; }
   }
 
+  @Tag("compose")
   @Test void fullSizePdfSurvivesFragmentedStorage() throws Exception {
     var source = directory.resolve("full-size.pdf");
     try (var file = new java.io.RandomAccessFile(source.toFile(), "rw")) { file.setLength(50L * 1024 * 1024); }
@@ -133,6 +134,7 @@ class S3ObjectStoreTest {
     }
   }
 
+  @Tag("compose")
   @Test void equalLengthRemoteReplacementIsNotTrusted() throws Exception {
     var source = directory.resolve("source.json");
     Files.writeString(source, "original");
@@ -186,6 +188,7 @@ class S3ObjectStoreTest {
     assertEquals("org.springframework.http.client.JdkClientHttpRequestFactory", factory.getClass().getName());
   }
 
+  @Tag("compose")
   @Test void missingObjectsAreNotLocalFallbacks() throws Exception {
     var ref = ref(S3ObjectStore.Kind.CONTENT, "missing".getBytes(StandardCharsets.UTF_8));
     try (var store = new S3ObjectStore(local())) {

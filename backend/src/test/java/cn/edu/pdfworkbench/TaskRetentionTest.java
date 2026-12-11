@@ -5,6 +5,7 @@ import cn.edu.pdfworkbench.tasks.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
 
+@Tag("compose")
 class TaskRetentionTest {
   static final TestServices DATABASE=new TestServices();
   final TaskSettings settings=new TaskSettings("pdf-workbench.retention","web",30,128,3,900);

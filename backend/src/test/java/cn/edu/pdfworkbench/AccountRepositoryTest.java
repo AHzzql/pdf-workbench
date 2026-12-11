@@ -11,6 +11,7 @@ import org.junit.jupiter.api.io.TempDir;
 class AccountRepositoryTest {
   @TempDir Path directory;
 
+  @Tag("compose")
   @Test
   void persistsAndRejectsDuplicateNormalizedEmail() {
     try (var services = new TestServices()) {

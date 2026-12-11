@@ -9,9 +9,11 @@ import cn.edu.pdfworkbench.tasks.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.*;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+@Tag("compose")
 class AiTaskHandlerProtocolTest {
   @TempDir Path directory;
   @Test void reactiveProviderCheckpointsRemainInThePersistedTasksWorkspace() throws Exception {

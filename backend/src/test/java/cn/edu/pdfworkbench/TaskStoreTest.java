@@ -7,6 +7,7 @@ import cn.edu.pdfworkbench.exception.ApiException;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 
+@Tag("compose")
 class TaskStoreTest {
   static final TestServices DATABASE = new TestServices();
   @AfterAll static void close() { DATABASE.close(); }

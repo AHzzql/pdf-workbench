@@ -1,16 +1,22 @@
 package cn.edu.pdfworkbench.util;
 
 import cn.edu.pdfworkbench.exception.ApiException;
-import cn.edu.pdfworkbench.model.TextOptions;
-import cn.edu.pdfworkbench.model.TextResult;
+import cn.edu.pdfworkbench.model.PageSelection;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.interactive.annotation.PDAnnotationText;
 import org.apache.poi.UnsupportedFileFormatException;
 import org.apache.poi.openxml4j.exceptions.InvalidFormatException;
 import org.apache.poi.openxml4j.opc.OPCPackage;
@@ -18,6 +24,8 @@ import org.apache.poi.openxml4j.opc.PackageAccess;
 import org.apache.poi.openxml4j.opc.PackageRelationshipCollection;
 import org.apache.poi.openxml4j.opc.TargetMode;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.openxmlformats.schemas.wordprocessingml.x2006.main.CTBookmark;
+import stirling.software.officeconvert.OfficeConvert;
 
 public final class WordConversionUtils {
   public static final String DOCX_MIME =
@@ -27,6 +35,7 @@ public final class WordConversionUtils {
   private static final String HYPERLINK =
       "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink";
   private static final Path WRITER = Path.of("/usr/bin/soffice");
+  private static final String WORD_XML = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
   private static final Pattern INVALID_XML_CONTROLS = Pattern.compile("[\\x00-\\x08\\x0B-\\x0C\\x0E-\\x1F]");
 
   private WordConversionUtils() {}
@@ -93,29 +102,88 @@ public final class WordConversionUtils {
 
   public static void pdfToWord(Path pdf, String password, String pages, OutputStream out)
       throws IOException {
-    var content = PdfTextUtils.extract(pdf, password, new TextOptions(pages, true)).pages();
-    if (content.stream().allMatch(page -> page.text().isBlank()))
-      throw new ApiException(422, "NO_TEXT", "所选页没有可提取文字，扫描图像不支持转为可编辑 Word");
-    if (content.stream().mapToLong(page -> page.text().length()).sum() > 2_000_000)
-      throw new ApiException(413, "TEXT_LIMIT", "文字量超过 Word 导出上限，请分段转换");
-    try (var word = new XWPFDocument()) {
-      for (int i = 0; i < content.size(); i++) {
-        var page = content.get(i);
-        var paragraphs = page.paragraphs().stream().map(TextResult.Paragraph::text).toList();
-        if (paragraphs.isEmpty()) paragraphs = List.of(page.text());
-        for (int j = 0; j < paragraphs.size(); j++) {
-          var paragraph = word.createParagraph();
-          if (i > 0 && j == 0) paragraph.setPageBreak(true);
-          var run = paragraph.createRun();
-          String text = INVALID_XML_CONTROLS.matcher(paragraphs.get(j)).replaceAll("");
-          String[] lines = text.split("\\R", -1);
-          for (int k = 0; k < lines.length; k++) {
-            if (k > 0) run.addBreak();
-            run.setText(lines[k]);
+    try (var document = PdfFiles.openForExtraction(pdf, password)) {
+      int pageCount = document.getNumberOfPages();
+      var sourcePages = PageSelection.parse(pages, pageCount).pages();
+      var selected = new HashSet<>(sourcePages);
+      for (int page = pageCount; page >= 1; page--) {
+        if (!selected.contains(page)) document.removePage(page - 1);
+      }
+      boolean hasContent = false;
+      for (var page : document.getPages()) {
+        if (page.hasContents() || !page.getAnnotations().isEmpty()) {
+          hasContent = true;
+          break;
+        }
+      }
+      if (!hasContent) throw new ApiException(422, "NO_TEXT", "所选 PDF 页面为空");
+      var notes = readNotes(document, sourcePages);
+      if (notes.isEmpty()) {
+        OfficeConvert.convert(document, out, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
+      } else {
+        convertWithNotes(document, pdf.toAbsolutePath().getParent(), notes, out);
+      }
+    }
+  }
+
+  private record PdfNote(int outputPage, int sourcePage, String author, String text) {}
+
+  private static List<PdfNote> readNotes(PDDocument document, List<Integer> sourcePages) throws IOException {
+    var notes = new ArrayList<PdfNote>();
+    for (int index = 0; index < sourcePages.size(); index++) {
+      for (var annotation : document.getPage(index).getAnnotations()) {
+        if (annotation instanceof PDAnnotationText note) {
+          String text = INVALID_XML_CONTROLS.matcher(Objects.toString(note.getContents(), "")).replaceAll("");
+          if (!text.isBlank()) {
+            String author = INVALID_XML_CONTROLS.matcher(Objects.toString(note.getTitlePopup(), "")).replaceAll("");
+            notes.add(new PdfNote(index + 1, sourcePages.get(index), author, text));
           }
         }
       }
-      word.write(out);
+    }
+    return notes;
+  }
+
+  private static void convertWithNotes(PDDocument pdf, Path job, List<PdfNote> notes, OutputStream out)
+      throws IOException {
+    Path intermediate = Files.createTempFile(job, "word-layout-", ".docx");
+    try {
+      try (var stream = Files.newOutputStream(intermediate)) {
+        OfficeConvert.convert(pdf, stream, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
+      }
+      try (var stream = Files.newInputStream(intermediate); var word = new XWPFDocument(stream)) {
+        var anchors = new HashMap<String, CTBookmark>();
+        // Stirling's per-page bookmarks also track pages that flow into a shared paragraph or table.
+        for (var element : word.getDocument().getBody().selectPath(
+            "declare namespace w='" + WORD_XML + "'; .//w:bookmarkStart")) {
+          if (element instanceof CTBookmark bookmark) anchors.put(bookmark.getName(), bookmark);
+        }
+        var comments = word.createComments();
+        for (int i = 0; i < notes.size(); i++) {
+          PdfNote note = notes.get(i);
+          var id = BigInteger.valueOf(i);
+          var comment = comments.createComment(id);
+          String author = note.author().isBlank() ? "PDF 便签" : note.author();
+          var anchor = anchors.get("_Pg" + note.outputPage());
+          if (anchor == null) {
+            author += "（原 PDF 第 " + note.sourcePage() + " 页）";
+            word.getLastParagraph().createRun().getCTR().addNewCommentReference().setId(id);
+          } else {
+            try (var cursor = anchor.newCursor()) {
+              cursor.beginElement("r", WORD_XML);
+              cursor.beginElement("commentReference", WORD_XML);
+              cursor.insertAttributeWithValue("id", WORD_XML, id.toString());
+            }
+          }
+          comment.setAuthor(author);
+          for (String line : note.text().split("\\R", -1)) {
+            comment.createParagraph().createRun().setText(line);
+          }
+        }
+        word.write(out);
+      }
+    } finally {
+      Files.deleteIfExists(intermediate);
     }
   }
 }

@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Consumer;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -90,6 +91,7 @@ class AiReadingTest {
     verifyNoInteractions(retrieval);
   }
 
+  @Tag("compose")
   @Test
   void repositoryReopensHistoryWithoutStoppingAnotherInstancesRun() {
     try (var database = new TestServices()) {
