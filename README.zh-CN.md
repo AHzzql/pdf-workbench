@@ -37,6 +37,8 @@ docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compo
 
 打开[工作台](http://127.0.0.1:5182/)或 [API 文档](http://127.0.0.1:5182/swagger-ui/index.html)。服务默认仅监听本机。
 
+本机使用 IntelliJ IDEA 或 Navicat 时，请按[本地开发部署说明](docs/architecture.md#compose-configuration)追加 `compose.demo.yml` 和 `--profile admin`。已启用本机端口的部署在重建时也需保留这两项。开发配置和 Docker 共用 `.env.stirling.local`，每行使用不带引号的 `KEY=value`。
+
 ### 2. 打开 Windows 桌面端
 
 从 [Releases](https://github.com/AHzzql/pdf-workbench/releases) 获取 **Windows x64 安装包**，或完整解压便携包后双击 `Paperwork.exe`。应用内置渲染运行时和工作台，不调用系统浏览器。PDF 处理、账户和 AI 仍使用本机 `127.0.0.1:5182` 的新版服务。

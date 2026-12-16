@@ -1,10 +1,10 @@
 name: pdf-workbench-stirling
 
 x-stirling-environment: &stirling-environment
-  SERVER_SERVLET_SESSION_COOKIE_NAME: PDF_WORKBENCH_STIRLING_ACCOUNT
-  SESSION_NAMESPACE: pdf-workbench-stirling:session:v1
-  TASK_NAMESPACE: pdf-workbench-stirling.tasks.v1
-  ELASTIC_ALIAS: pdf-workbench-stirling-chunks
+  SERVER_SERVLET_SESSION_COOKIE_NAME: ${ACCOUNT_COOKIE_NAME:-PDF_WORKBENCH_STIRLING_ACCOUNT}
+  SESSION_NAMESPACE: ${SESSION_NAMESPACE:-pdf-workbench-stirling:session:v1}
+  TASK_NAMESPACE: ${TASK_NAMESPACE:-pdf-workbench-stirling.tasks.v1}
+  ELASTIC_ALIAS: ${ELASTIC_ALIAS:-pdf-workbench-stirling-chunks}
   AI_API_KEY: ${STIRLING_AI_API_KEY:-}
 
 x-stirling-app-build: &stirling-app-build

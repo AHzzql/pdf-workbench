@@ -140,7 +140,9 @@ final class TestServices implements AutoCloseable {
     properties.add("spring.data.redis.password", () -> credentials.get("REDIS_PASSWORD"));
     properties.add("spring.session.redis.namespace", () -> namespace);
     properties.add("tasks.namespace", this::taskNamespace);
+    properties.add("spring.rabbitmq.port", () -> 5672);
     properties.add("spring.rabbitmq.password", () -> credentials.get("RABBITMQ_PASSWORD"));
+    properties.add("search.url", () -> "http://127.0.0.1:19200");
     properties.add("search.password", () -> searchSettings().password());
     properties.add("search.alias", () -> searchSettings().alias());
     properties.add("storage.endpoint", () -> objectSettings().endpoint());

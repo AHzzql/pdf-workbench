@@ -37,6 +37,8 @@ docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compo
 
 Open [the workbench](http://127.0.0.1:5182/) or [the API reference](http://127.0.0.1:5182/swagger-ui/index.html). The gateway listens on loopback by default.
 
+For IntelliJ IDEA or Navicat, follow the [local development setup](docs/architecture.md#compose-configuration). Include `compose.demo.yml` and `--profile admin` when recreating a stack with local service ports. Java and Compose share unquoted `KEY=value` lines in `.env.stirling.local`.
+
 ### 2. Open Paperwork for Windows
 
 Get the **Windows x64 installer** from [Releases](https://github.com/AHzzql/pdf-workbench/releases), or fully extract the portable ZIP and double-click `Paperwork.exe`. The app ships its own renderer and workbench: it does not launch a system browser. Keep the service running at `127.0.0.1:5182` for PDF processing, accounts, and AI. See the [desktop build guide](desktop/README.md) to build it from source.

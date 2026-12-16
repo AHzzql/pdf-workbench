@@ -1,11 +1,11 @@
 spring:
   config:
-    import: optional:file:./config/application-local.yml,optional:file:./backend/config/application-local.yml,optional:classpath:/application-local.yml
+    import: optional:file:./config/application-local.yml,optional:file:./backend/config/application-local.yml
   application:
     name: pdf-workbench
   datasource:
-    url: ${DATABASE_URL:jdbc:postgresql://127.0.0.1:15432/pdf_workbench}
-    username: ${DATABASE_USER:pdf_workbench}
+    url: ${DATABASE_URL:jdbc:postgresql://127.0.0.1:${POSTGRES_HOST_PORT:25432}/${POSTGRES_DB:pdf_workbench}}
+    username: ${DATABASE_USER:${POSTGRES_USER:pdf_workbench}}
     password: ${DATABASE_PASSWORD:${POSTGRES_PASSWORD:}}
     driver-class-name: org.postgresql.Driver
     hikari:
@@ -18,14 +18,14 @@ spring:
   data:
     redis:
       host: ${REDIS_HOST:127.0.0.1}
-      port: ${REDIS_PORT:16379}
+      port: ${REDIS_PORT:${REDIS_HOST_PORT:26379}}
       username: ${REDIS_USER:workbench}
       password: ${REDIS_PASSWORD:}
       connect-timeout: 2s
       timeout: 2s
   rabbitmq:
     host: ${RABBITMQ_HOST:127.0.0.1}
-    port: ${RABBITMQ_PORT:5672}
+    port: ${RABBITMQ_PORT:${RABBITMQ_HOST_PORT:5673}}
     username: ${RABBITMQ_USER:workbench}
     password: ${RABBITMQ_PASSWORD:}
     virtual-host: ${RABBITMQ_VHOST:workbench}
@@ -55,7 +55,7 @@ server:
     session:
       timeout: 30m
       cookie:
-        name: PDF_WORKBENCH_ACCOUNT
+        name: ${ACCOUNT_COOKIE_NAME:PDF_WORKBENCH_ACCOUNT}
         path: /api
         http-only: true
         same-site: lax
@@ -69,13 +69,13 @@ tasks:
   namespace: ${TASK_NAMESPACE:pdf-workbench.tasks.v1}
   role: ${TASK_ROLE:web}
 storage:
-  endpoint: ${S3_ENDPOINT:http://127.0.0.1:18333}
+  endpoint: ${S3_ENDPOINT:http://127.0.0.1:${S3_HOST_PORT:18334}}
   region: ${S3_REGION:us-east-1}
   bucket: ${S3_BUCKET:pdf-workbench-private}
   access-key: ${S3_ACCESS_KEY:}
   secret-key: ${S3_SECRET_KEY:}
 search:
-  url: ${ELASTIC_URL:http://127.0.0.1:19200}
+  url: ${ELASTIC_URL:http://127.0.0.1:${ELASTIC_HOST_PORT:19201}}
   username: ${ELASTIC_USER:elastic}
   password: ${ELASTIC_PASSWORD:}
   alias: ${ELASTIC_ALIAS:pdf-workbench-chunks}
@@ -90,7 +90,7 @@ workbench:
   max-concurrent-jobs: 2
   max-output-bytes: 209715200
 ai:
-  api-key: ${AI_API_KEY:}
+  api-key: ${AI_API_KEY:${STIRLING_AI_API_KEY:}}
   base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
   rerank-url: ${AI_RERANK_URL:https://dashscope.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank}
   data-directory: ${AI_DATA_DIRECTORY:${user.home}/.pdf-workbench}

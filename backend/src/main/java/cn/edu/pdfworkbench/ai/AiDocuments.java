@@ -220,7 +220,7 @@ public class AiDocuments {
    * @return 本次操作得到的 Conversation
    */
   public Conversation createConversation(String id) {
-    // 仓储在同一事务中锁定文档并校验其状态，无需先在实例锁内再查一次。
+    // 仓储在同一事务中锁定文档并校验其状态，无需先在实例锁内再查一次
     long now = System.currentTimeMillis();
     return repository.createConversation(
         new Conversation(UUID.randomUUID().toString(), id, "新对话", now, now));

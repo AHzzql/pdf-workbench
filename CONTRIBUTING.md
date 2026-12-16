@@ -16,7 +16,7 @@ npm --prefix frontend test
 npm --prefix frontend run build
 ```
 
-The default Maven suite does not require Docker or a local `.env`. For integration tests, use a separate Compose project with the test overlay and the default loopback test ports. The overlay publishes S3 only on the host's loopback address. Compose needs a nonempty `AI_API_KEY` to read the base file, but a placeholder suffices for this test project. From the repository root, with `.env` configured:
+The default Maven suite does not require Docker or a local `.env`. For integration tests, use a separate Compose project with the test overlay and the default loopback test ports. The overlay publishes S3 only on the host's loopback address. Copy `.env.example` to `.env` for a fresh test environment. Use independent credentials and the dedicated test project below. Keep `.env.stirling.local` for the desktop service.
 
 ```bash
 docker compose --env-file .env -p pdf-workbench-test -f compose.yml -f compose.test.yml up -d --wait postgres redis rabbitmq elasticsearch objects
