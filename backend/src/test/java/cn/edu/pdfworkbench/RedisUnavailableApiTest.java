@@ -20,6 +20,9 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.LinkedMultiValueMap;
 
+/**
+ * 覆盖 RedisUnavailableAPI 的预期行为、边界与失败分支。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Tag("compose")
@@ -28,9 +31,17 @@ class RedisUnavailableApiTest {
   static final String COOKIE = "PDF_WORKBENCH_ACCOUNT=" + Base64.getEncoder().encodeToString(
       "00000000-0000-0000-0000-000000000001".getBytes(StandardCharsets.UTF_8));
 
+  /**
+   * 关闭Services，供相关断言复用。
+   */
   @AfterAll
   static void closeServices() { SERVICES.close(); }
 
+  /**
+   * configuration，供相关断言复用。
+   *
+   * @param properties 传入的 DynamicPropertyRegistry 类型参数 properties
+   */
   @DynamicPropertySource
   static void configuration(DynamicPropertyRegistry properties) {
     SERVICES.register(properties);
@@ -40,6 +51,11 @@ class RedisUnavailableApiTest {
 
   @Autowired TestRestTemplate http;
 
+  /**
+   * 验证「corePDF和打开APIIgnore会话Cookie当Redis是Unavailable」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void corePdfAndOpenApiIgnoreSessionCookieWhenRedisIsUnavailable() throws Exception {
     byte[] sample;
@@ -50,6 +66,11 @@ class RedisUnavailableApiTest {
     }
     var body = new LinkedMultiValueMap<String, Object>();
     body.add("file", new ByteArrayResource(sample) {
+      /**
+       * 读取Filename，供相关断言复用。
+       *
+       * @return 本次操作得到的 String
+       */
       @Override public String getFilename() { return "sample.pdf"; }
     });
     var headers = new HttpHeaders();
@@ -65,6 +86,9 @@ class RedisUnavailableApiTest {
     assertEquals(200, docs.getStatusCode().value());
   }
 
+  /**
+   * 验证「statefulRoutesFailClosed不依赖Leaking存储Details」场景的行为与断言。
+   */
   @Test
   void statefulRoutesFailClosedWithoutLeakingStorageDetails() {
     var headers = new HttpHeaders();

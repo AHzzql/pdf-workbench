@@ -18,9 +18,18 @@ import org.apache.pdfbox.pdmodel.font.Standard14Fonts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 PDF文本Utils 的预期行为、边界与失败分支。
+ */
 class PdfTextUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 示例，供相关断言复用。
+   *
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private Path sample() throws Exception {
     Path file = directory.resolve("text.pdf");
     try (var doc = new PDDocument()) {
@@ -38,6 +47,17 @@ class PdfTextUtilsTest {
     return file;
   }
 
+  /**
+   * 文本，供相关断言复用。
+   *
+   * @param stream 本次处理使用的流
+   * @param text 本次处理的文本
+   * @param x 区域或图形在页面坐标系中的横坐标
+   * @param y 区域或图形在页面坐标系中的纵坐标
+   * @param size 本次处理使用的大小
+   * @param color 传入的 Color 类型参数 color
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   static void text(
       PDPageContentStream stream, String text, float x, float y, float size, Color color)
       throws Exception {
@@ -49,6 +69,11 @@ class PdfTextUtilsTest {
     stream.endText();
   }
 
+  /**
+   * 验证「extracts页码集合Styles和默认值User坐标」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsPagesStylesAndDefaultUserCoordinates() throws Exception {
     var result = PdfTextUtils.extract(sample(), null, new TextOptions(null, true));
@@ -67,6 +92,11 @@ class PdfTextUtilsTest {
     assertEquals(2, page.paragraphs().size());
   }
 
+  /**
+   * 验证「searches带有Offsets和拒绝无效Patterns」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void searchesWithOffsetsAndRejectsInvalidPatterns() throws Exception {
     Path file = sample();
@@ -98,6 +128,11 @@ class PdfTextUtilsTest {
     assertEquals(2, PdfTextUtils.search(file, null, new SearchOptions(null, "^", 0)).size());
   }
 
+  /**
+   * 验证「validates输入和Releases源数据」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void validatesInputAndReleasesSource() throws Exception {
     Path file = sample();
@@ -112,6 +147,11 @@ class PdfTextUtilsTest {
         () -> PdfTextUtils.extract(invalid, null, new TextOptions(null, true)));
   }
 
+  /**
+   * 验证「readsColumnsRatherThanInterleaving行」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void readsColumnsRatherThanInterleavingLines() throws Exception {
     Path file = directory.resolve("columns.pdf");
@@ -131,6 +171,11 @@ class PdfTextUtilsTest {
     assertTrue(text.indexOf("Left second") < text.indexOf("Right first"), text);
   }
 
+  /**
+   * 验证「extractsChinese带有Embedded字体和Cross行匹配」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsChineseWithEmbeddedFontAndCrossLineMatches() throws Exception {
     Path file = directory.resolve("chinese.pdf");
@@ -159,6 +204,11 @@ class PdfTextUtilsTest {
     assertEquals(4, match.bounds().size());
   }
 
+  /**
+   * 验证「verifies密码和ExtractionPermission」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void verifiesPasswordAndExtractionPermission() throws Exception {
     Path file = directory.resolve("restricted.pdf");
@@ -192,6 +242,12 @@ class PdfTextUtilsTest {
     Files.delete(file);
   }
 
+  /**
+   * 验证「保留坐标Across页面旋转角度」场景的行为与断言。
+   *
+   * @param rotation 调用方要求的旋转角度
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @org.junit.jupiter.params.ParameterizedTest
   @org.junit.jupiter.params.provider.ValueSource(ints = {0, 90, 180, 270})
   void preservesCoordinatesAcrossPageRotation(int rotation) throws Exception {
@@ -214,6 +270,11 @@ class PdfTextUtilsTest {
     assertTrue(page.paragraphs().isEmpty());
     assertEquals("#0000FF", page.spans().getFirst().fillColor().rgb());
   }
+  /**
+   * 验证「groupsContiguousStyled字形IntoBlocks」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void groupsContiguousStyledGlyphsIntoBlocks() throws Exception {
     Path file = directory.resolve("blocks.pdf");

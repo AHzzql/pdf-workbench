@@ -21,9 +21,18 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
+/**
+ * 覆盖 PDFEncryptionUtils 的预期行为、边界与失败分支。
+ */
 class PdfEncryptionUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 示例，供相关断言复用。
+   *
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private Path sample() throws Exception {
     Path input = directory.resolve("source.pdf");
     try (var document = new PDDocument()) {
@@ -37,6 +46,11 @@ class PdfEncryptionUtilsTest {
     return input;
   }
 
+  /**
+   * 验证「shared文档ChecksPermissions不依赖ClosingTheCaller文档」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void sharedDocumentChecksPermissionsWithoutClosingTheCallerDocument() throws Exception {
     Path file = directory.resolve("restricted.pdf");
@@ -50,6 +64,11 @@ class PdfEncryptionUtilsTest {
     }
   }
 
+  /**
+   * configurations，供相关断言复用。
+   *
+   * @return 按当前筛选或转换规则得到的 Stream&lt;org.junit.jupiter.params.provider.Arguments&gt;
+   */
   static Stream<org.junit.jupiter.params.provider.Arguments> configurations() {
     return Stream.of(128, 256)
         .flatMap(
@@ -59,6 +78,13 @@ class PdfEncryptionUtilsTest {
                         flags -> org.junit.jupiter.params.provider.Arguments.of(bits, flags)));
   }
 
+  /**
+   * 验证「encrypts带有IndependentPermissions」场景的行为与断言。
+   *
+   * @param bits 传入的 int 类型参数 bits
+   * @param flags 正则匹配选项的组合值
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @ParameterizedTest
   @MethodSource("configurations")
   void encryptsWithIndependentPermissions(int bits, int flags) throws Exception {
@@ -97,6 +123,11 @@ class PdfEncryptionUtilsTest {
         () -> Loader.loadPDF(output.toFile(), "incorrect"));
   }
 
+  /**
+   * 验证「拒绝无效Parameters和保留已存在文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsInvalidParametersAndPreservesExistingFiles() throws Exception {
     Path input = sample(), output = Files.writeString(directory.resolve("output.pdf"), "existing");
@@ -122,6 +153,11 @@ class PdfEncryptionUtilsTest {
     assertFalse(valid.toString().contains("owner"));
   }
 
+  /**
+   * 验证「要求归属方PermissionToReplaceEncryption」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void requiresOwnerPermissionToReplaceEncryption() throws Exception {
     Path input = sample(),
@@ -147,6 +183,11 @@ class PdfEncryptionUtilsTest {
     }
   }
 
+  /**
+   * 验证「validates密码Encoding和Supports为空User密码」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void validatesPasswordEncodingAndSupportsEmptyUserPassword() throws Exception {
     Path input = sample(), output = directory.resolve("unicode.pdf");
@@ -176,6 +217,11 @@ class PdfEncryptionUtilsTest {
     }
   }
 
+  /**
+   * 验证「refusesSigned文件和CleansFailed输出」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void refusesSignedFilesAndCleansFailedOutput() throws Exception {
     Path signed = directory.resolve("signed.pdf");

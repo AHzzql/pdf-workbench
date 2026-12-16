@@ -14,9 +14,17 @@ import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlin
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 PDF文档信息Utils 的预期行为、边界与失败分支。
+ */
 class PdfInfoUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 验证「extractsChineseMetadataNestedBookmarks和Annotations」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsChineseMetadataNestedBookmarksAndAnnotations() throws Exception {
     Path file = directory.resolve("info.pdf");
@@ -59,6 +67,11 @@ class PdfInfoUtilsTest {
     assertEquals(8, info.annotations().get(1).quadPoints().size());
   }
 
+  /**
+   * 验证「处理缺少Information和Bad输入」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void handlesMissingInformationAndBadInput() throws Exception {
     Path file = directory.resolve("empty.pdf");
@@ -75,6 +88,11 @@ class PdfInfoUtilsTest {
         () -> PdfInfoUtils.read(directory.resolve("missing.pdf"), null));
   }
 
+  /**
+   * 验证「拒绝ExternalEntities和TerminatesBookmarkCycles」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsExternalEntitiesAndTerminatesBookmarkCycles() throws Exception {
     Path file = directory.resolve("untrusted.pdf");
@@ -101,6 +119,11 @@ class PdfInfoUtilsTest {
     assertTrue(info.diagnostics().stream().anyMatch(d -> d.contains("循环")));
     assertTrue(info.diagnostics().stream().anyMatch(d -> d.contains("XMP")));
   }
+  /**
+   * 验证「reportsZero页码集合和RecoversHighlight文本不依赖Contents」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void reportsZeroPagesAndRecoversHighlightTextWithoutContents() throws Exception {
     Path empty = directory.resolve("zero.pdf"), file = directory.resolve("highlight.pdf");
@@ -127,6 +150,11 @@ class PdfInfoUtilsTest {
     assertTrue(info.diagnostics().stream().anyMatch(d -> d.contains("高亮")));
   }
 
+  /**
+   * 验证「obliqueHighlight确实不Select文本仅InsideItsBoundingBox」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void obliqueHighlightDoesNotSelectTextOnlyInsideItsBoundingBox() throws Exception {
     Path file = directory.resolve("oblique-highlight.pdf");

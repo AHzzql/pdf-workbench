@@ -12,14 +12,30 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 智能阅读工作区 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class AiWorkspaceTest {
   @TempDir Path root;
 
+  /**
+   * 配置，供相关断言复用。
+   *
+   * @return 本次操作得到的 AiSettings
+   */
   AiSettings settings() {
     return new AiSettings(root.toString(), "", "https://example.invalid", "https://example.invalid", "chat", "embedding", "rerank");
   }
 
+  /**
+   * save，供相关断言复用。
+   *
+   * @param repository 本组件使用的数据仓储
+   * @param id 当前资源的唯一标识
+   * @param text 本次处理的文本
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   void save(AiRepository repository, String id, String text) throws Exception {
     Path source=Files.createTempFile(root,"source-",".pdf");
     Files.writeString(source,text);
@@ -30,6 +46,11 @@ class AiWorkspaceTest {
     repository.save(new Message(id, id, "assistant", text, "COMPLETED", "", "ASK", text, null, null, List.of(), 1, 1));
   }
 
+  /**
+   * 验证「sharedDatabasePersistsIndependentSpaces和Cascades仅TheSelected对话」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void sharedDatabasePersistsIndependentSpacesAndCascadesOnlyTheSelectedConversation() throws Exception {
     try (var database = new TestServices()) {
@@ -55,6 +76,9 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「访问范围失败ClosedRestores遇到失败和拒绝NonCanonicalIds」场景的行为与断言。
+   */
   @Test
   void scopeFailsClosedRestoresOnFailureAndRejectsNonCanonicalIds() {
     try (var database = new TestServices()) {
@@ -69,6 +93,11 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「compositeForeignKeysRejectLinksAcrossSpaces」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void compositeForeignKeysRejectLinksAcrossSpaces() throws Exception {
     try (var database = new TestServices()) {
@@ -82,6 +111,11 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「independentRootsReadS3和RevocationRemovesThe已校验状态Copy」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void independentRootsReadS3AndRevocationRemovesTheVerifiedCopy() throws Exception {
     try (var database=new TestServices()) {
       var repository=new AiRepository(settings(),new ObjectMapper(),database.jdbc(),database.files());
@@ -107,6 +141,11 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「unavailableS3确实不FallBackToLegacyCopies或发布New文档」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void unavailableS3DoesNotFallBackToLegacyCopiesOrPublishNewDocuments() throws Exception {
     try (var database=new TestServices()) {
       var repository=new AiRepository(settings(),new ObjectMapper(),database.jdbc(),database.files());
@@ -132,6 +171,11 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「interruptedDownloadCleansTemporary文件和ReleasesCapacity」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void interruptedDownloadCleansTemporaryFilesAndReleasesCapacity() throws Exception {
     try (var database=new TestServices()) {
       var repository=new AiRepository(settings(),new ObjectMapper(),database.jdbc(),database.files());
@@ -140,10 +184,31 @@ class AiWorkspaceTest {
       try (var scope=repository.scope(owner,()->true)) {
         save(repository,id,"private");
         var failed=new org.springframework.mock.web.MockHttpServletResponse() {
+          /**
+           * 读取输出流，供相关断言复用。
+           *
+           * @return 本次操作得到的 jakarta.servlet.ServletOutputStream
+           */
           @Override public jakarta.servlet.ServletOutputStream getOutputStream() {
             return new jakarta.servlet.ServletOutputStream() {
+              /**
+               * 判断发布状态，供相关断言复用。
+               *
+               * @return 条件满足时为 true，否则为 false
+               */
               public boolean isReady(){return true;}
+              /**
+               * 设置WriteListener，供相关断言复用。
+               *
+               * @param listener 传入的 jakarta.servlet.WriteListener 类型参数 listener
+               */
               public void setWriteListener(jakarta.servlet.WriteListener listener){}
+              /**
+               * write，供相关断言复用。
+               *
+               * @param value 要检查、转换或保存的输入值
+               * @throws java.io.IOException 读取、写入或关闭输入输出资源失败
+               */
               public void write(int value) throws java.io.IOException {throw new java.io.IOException("fixture disconnect");}
             };
           }
@@ -158,6 +223,11 @@ class AiWorkspaceTest {
     }
   }
 
+  /**
+   * 验证「downloadCapacity是HeldUntilThe响应Finishes」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void downloadCapacityIsHeldUntilTheResponseFinishes() throws Exception {
     try (var database=new TestServices(); var pool=java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
       var repository=new AiRepository(settings(),new ObjectMapper(),database.jdbc(),database.files());
@@ -172,10 +242,29 @@ class AiWorkspaceTest {
           try(var scope=repository.scope(owner,()->true)) {
             var response=new org.springframework.mock.web.MockHttpServletResponse(){
               final BlockingStream stream=new BlockingStream();
+              /**
+               * 为测试提供 Blocking流 相关的夹具或本地替身。
+               */
               class BlockingStream extends jakarta.servlet.ServletOutputStream {
                 boolean waiting;
+                /**
+                 * 判断发布状态，供相关断言复用。
+                 *
+                 * @return 条件满足时为 true，否则为 false
+                 */
                 public boolean isReady(){return true;}
+                /**
+                 * 设置WriteListener，供相关断言复用。
+                 *
+                 * @param listener 传入的 jakarta.servlet.WriteListener 类型参数 listener
+                 */
                 public void setWriteListener(jakarta.servlet.WriteListener listener){}
+                /**
+                 * write，供相关断言复用。
+                 *
+                 * @param value 要检查、转换或保存的输入值
+                 * @throws java.io.IOException 读取、写入或关闭输入输出资源失败
+                 */
                 public void write(int value) throws java.io.IOException {
                   if(!waiting){waiting=true; entered.countDown();
                     try {if(!release.await(15,java.util.concurrent.TimeUnit.SECONDS))throw new java.io.IOException("fixture timeout");}
@@ -183,6 +272,11 @@ class AiWorkspaceTest {
                   }
                 }
               }
+              /**
+               * 读取输出流，供相关断言复用。
+               *
+               * @return 本次操作得到的 jakarta.servlet.ServletOutputStream
+               */
               @Override public jakarta.servlet.ServletOutputStream getOutputStream(){return stream;}
             };
             controller.file(id,response); return null;

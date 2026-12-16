@@ -8,6 +8,9 @@ import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 
+/**
+ * 为测试提供 TestServices 相关的夹具或本地替身。
+ */
 final class TestServices implements AutoCloseable {
   final String schema = "wb_test_" + UUID.randomUUID().toString().replace("-", "");
   final String namespace = "pdf-workbench:test:" + schema;
@@ -16,6 +19,9 @@ final class TestServices implements AutoCloseable {
   private boolean closed;
   private cn.edu.pdfworkbench.storage.S3ObjectStore objects;
 
+  /**
+   * 构造 TestServices，使用类中定义的默认初始状态。
+   */
   TestServices() {
     try {
       credentials = ComposeTestSettings.environment();
@@ -37,20 +43,55 @@ final class TestServices implements AutoCloseable {
     }
   }
 
+  /**
+   * baseURL，供相关断言复用。
+   *
+   * @return 本次操作得到的 String
+   */
   private String baseUrl() {
     return "jdbc:postgresql://127.0.0.1:15432/pdf_workbench";
   }
 
+  /**
+   * URL，供相关断言复用。
+   *
+   * @return 本次操作得到的 String
+   */
   String url() { return baseUrl() + "?currentSchema=" + schema; }
+  /**
+   * 密码，供相关断言复用。
+   *
+   * @return 本次操作得到的 String
+   */
   String password() { return credentials.get("POSTGRES_PASSWORD"); }
+  /**
+   * 对象配置，供相关断言复用。
+   *
+   * @return 本次操作得到的 cn.edu.pdfworkbench.storage.S3Settings
+   */
   cn.edu.pdfworkbench.storage.S3Settings objectSettings() {
     return cn.edu.pdfworkbench.storage.S3Settings.environment(credentials);
   }
+  /**
+   * 检索配置，供相关断言复用。
+   *
+   * @return 本次操作得到的 cn.edu.pdfworkbench.ai.ElasticsearchSettings
+   */
   cn.edu.pdfworkbench.ai.ElasticsearchSettings searchSettings() {
     return new cn.edu.pdfworkbench.ai.ElasticsearchSettings("http://127.0.0.1:19200", "elastic",
         credentials.get("ELASTIC_PASSWORD"), "pdf-workbench-test-" + schema.substring("wb_test_".length()));
   }
+  /**
+   * 任务命名空间，供相关断言复用。
+   *
+   * @return 本次操作得到的 String
+   */
   String taskNamespace() { return "pdf-workbench.test." + schema.substring("wb_test_".length()); }
+  /**
+   * rabbit，供相关断言复用。
+   *
+   * @return 本次操作得到的 org.springframework.amqp.rabbit.connection.CachingConnectionFactory
+   */
   org.springframework.amqp.rabbit.connection.CachingConnectionFactory rabbit() {
     var factory = new org.springframework.amqp.rabbit.connection.CachingConnectionFactory("127.0.0.1",5672);
     factory.setUsername("workbench"); factory.setPassword(credentials.get("RABBITMQ_PASSWORD")); factory.setVirtualHost("workbench");
@@ -58,15 +99,35 @@ final class TestServices implements AutoCloseable {
     factory.setPublisherReturns(true);
     return factory;
   }
+  /**
+   * 数据库，供相关断言复用。
+   *
+   * @return 本次操作得到的 JdbcTemplate
+   */
   JdbcTemplate jdbc() { return new JdbcTemplate(source); }
+  /**
+   * 对象，供相关断言复用。
+   *
+   * @return 本次操作得到的 cn.edu.pdfworkbench.storage.S3ObjectStore
+   */
   synchronized cn.edu.pdfworkbench.storage.S3ObjectStore objects() {
     if (objects==null) objects=new cn.edu.pdfworkbench.storage.S3ObjectStore(objectSettings());
     return objects;
   }
+  /**
+   * 文件，供相关断言复用。
+   *
+   * @return 本次操作得到的 cn.edu.pdfworkbench.storage.DocumentStorage
+   */
   cn.edu.pdfworkbench.storage.DocumentStorage files() {
     return new cn.edu.pdfworkbench.storage.DocumentStorage(jdbc(),objects());
   }
 
+  /**
+   * register，供相关断言复用。
+   *
+   * @param properties 传入的 DynamicPropertyRegistry 类型参数 properties
+   */
   void register(DynamicPropertyRegistry properties) {
     properties.add("spring.datasource.url", this::url);
     properties.add("spring.datasource.username", () -> "pdf_workbench");
@@ -91,6 +152,9 @@ final class TestServices implements AutoCloseable {
     properties.add("ai.rerank-url", () -> "http://127.0.0.1:9");
   }
 
+  /**
+   * close，供相关断言复用。
+   */
   public void close() {
     if (closed) return;
     closed = true;

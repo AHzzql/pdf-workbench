@@ -8,7 +8,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.redis.RedisConnectionFailureException;
 import org.springframework.mock.web.*;
 
+/**
+ * 覆盖 会话存储失败筛选条件 的预期行为、边界与失败分支。
+ */
 class SessionStorageFailureFilterTest {
+  /**
+   * 验证「unavailable会话Store返回StableNonCacheable错误不依赖CauseDetails」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void unavailableSessionStoreReturnsStableNonCacheableErrorWithoutCauseDetails() throws Exception {
     var filter = new SessionStorageFailureFilter(new ObjectMapper());
@@ -22,6 +30,11 @@ class SessionStorageFailureFilterTest {
     assertFalse(response.getContentAsString().contains("internal-fixture-detail"));
   }
 
+  /**
+   * 验证「committed流是不RewrittenAsJSON」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void committedStreamIsNotRewrittenAsJson() throws Exception {
     var response = new MockHttpServletResponse();

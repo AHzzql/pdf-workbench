@@ -9,6 +9,9 @@ import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
+/**
+ * 根据阅读模式组织证据、问答或分层摘要，分别输出进度、正文和引用。
+ */
 @Service
 public class AiReading {
   private static final String SYSTEM =
@@ -20,6 +23,15 @@ public class AiReading {
   private final AiRetrieval retrieval;
   private final AiIntent intents;
 
+  /**
+   * 构造 AiReading，保存该组件运行时使用的依赖或初始参数。
+   *
+   * @param repository 本组件使用的数据仓储
+   * @param models 传入的 AiModelClient 类型参数 models
+   * @param documents 本次处理使用的文档
+   * @param retrieval 本次处理使用的检索
+   * @param intents 传入的 AiIntent 类型参数 intents
+   */
   public AiReading(
       AiRepository repository,
       AiModelClient models,
@@ -33,17 +45,32 @@ public class AiReading {
     this.intents = intents;
   }
 
+  /**
+   * 按意图区分目录、问答与摘要；问答只改写检索词，长文分层压缩并保留证据编号。
+   *
+   * @param conversation 本次处理使用的对话
+   * @param message 本次阅读或处理的消息
+   * @param stage 由本方法按约定调用的阶段回调
+   * @param delta 由本方法按约定调用的delta回调
+   * @return 按当前筛选或转换规则得到的 List&lt;Citation&gt;
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   public List<Citation> generate(
       Conversation conversation, Message message, Consumer<String> stage, Consumer<String> delta)
       throws Exception {
-    var content = message.mode().equals("WELCOME")
-        ? repository.content(conversation.documentId())
-        : documents.prepare(conversation.documentId(), stage);
+    // 初次概览用解析好的正文；其他模式先等待索引就绪。
+    var content =
+        message.mode().equals("WELCOME")
+            ? repository.content(conversation.documentId())
+            : documents.prepare(conversation.documentId(), stage);
     var d = repository.document(conversation.documentId());
     String operation = message.mode(), pages = message.pages(), chapterId = message.chapterId();
-    var prior = operation.equals("AUTO") || operation.equals("ASK")
-        ? repository.messages(conversation.id()).stream().filter(m -> m.createdAt() < message.createdAt() - 1).toList()
-        : List.<Message>of();
+    var prior =
+        operation.equals("AUTO") || operation.equals("ASK")
+            ? repository.messages(conversation.id()).stream()
+                .filter(m -> m.createdAt() < message.createdAt() - 1)
+                .toList()
+            : List.<Message>of();
     if (operation.equals("AUTO")) {
       stage.accept("理解阅读任务与范围");
       var plan = intents.resolve(message.question(), content, d.pages(), prior);
@@ -78,8 +105,13 @@ public class AiReading {
             selected.stream()
                 .filter(c -> c.page() == chapter.page() && c.end() > chapter.offset())
                 .findFirst();
-        delta.accept(chapter.title() + " · 第 " + chapter.page() + " 页"
-            + first.map(c -> " [" + c.id() + "]").orElse("") + "\n");
+        delta.accept(
+            chapter.title()
+                + " · 第 "
+                + chapter.page()
+                + " 页"
+                + first.map(c -> " [" + c.id() + "]").orElse("")
+                + "\n");
         first.ifPresent(c -> citations.add(c.cite(d.id())));
       }
       return citations.stream().distinct().toList();
@@ -88,6 +120,7 @@ public class AiReading {
       stage.accept("理解问题与检索证据");
       String history = history(prior);
       String query = message.question();
+      // 把诸如“它”“上文”的指代改写成可独立检索的问题；生成回答时仍保留用户的原问题。
       if (!history.isBlank()) {
         query =
             models
@@ -119,6 +152,7 @@ public class AiReading {
         stage.accept("生成快速概览（全文分布抽样）");
       }
       int level = 0;
+      // 长文本先分组压缩再合并，每层都要求保留原文证据编号，而不是引用中间摘要。
       while (text.length() > 14000) {
         interrupted();
         var groups = groups(text, 10000);
@@ -149,11 +183,18 @@ public class AiReading {
     stage.accept("正在生成回答");
     if (sampledOverview) delta.accept("以下为全文分布抽样的快速概览，不替代完整摘要。\n\n");
     models.stream(SYSTEM, prompt, delta);
-    return evidence.stream()
-        .map(c -> c.cite(d.id()))
-        .toList();
+    return evidence.stream().map(c -> c.cite(d.id())).toList();
   }
 
+  /**
+   * 取页码范围和章节区间的交集，同页不同章节按片段起始偏移区分。
+   *
+   * @param content 解析、检索或存储所用的文档内容
+   * @param pages 待处理页面的选择范围
+   * @param chapterId 要阅读或汇总的章节标识
+   * @param pageCount 输入文档的总页数
+   * @return 按当前筛选或转换规则得到的 List&lt;Chunk&gt;
+   */
   public static List<Chunk> select(Content content, String pages, String chapterId, int pageCount) {
     var selected = Set.copyOf(PageSelection.parse(pages, pageCount).pages());
     Chapter chapter = null;
@@ -175,6 +216,12 @@ public class AiReading {
     return result;
   }
 
+  /**
+   * 只拼接已完成的历史消息，必要时压缩长对话以保留指代所需信息。
+   *
+   * @param prior 参与本次处理的prior集合
+   * @return 本次操作得到的 String
+   */
   private String history(List<Message> prior) {
     var out = new StringBuilder();
     for (var m : prior) {
@@ -201,10 +248,16 @@ public class AiReading {
   public static List<Chunk> welcomeEvidence(List<Chunk> chunks) {
     if (chunks.size() <= 8) return chunks;
     var sampled = new ArrayList<Chunk>();
-    for (int i = 0; i < 8; i++) sampled.add(chunks.get((int)((long)i * (chunks.size()-1) / 7)));
+    for (int i = 0; i < 8; i++) sampled.add(chunks.get((int) ((long) i * (chunks.size() - 1) / 7)));
     return List.copyOf(sampled);
   }
 
+  /**
+   * 将证据编号、原页码和正文写入提示词，使引用可回查。
+   *
+   * @param chunks 参与本次处理的文本块集合
+   * @return 本次操作得到的 String
+   */
   private String pack(List<Chunk> chunks) {
     var out = new StringBuilder();
     for (var c : chunks)
@@ -218,6 +271,13 @@ public class AiReading {
     return out.toString();
   }
 
+  /**
+   * 按长度上限拆分文本，优先在段落边界切分且不切断 Unicode 代理对。
+   *
+   * @param text 本次处理的文本
+   * @param limit 本次操作允许的上限
+   * @return 按当前筛选或转换规则得到的 List&lt;String&gt;
+   */
   private static List<String> groups(String text, int limit) {
     var out = new ArrayList<String>();
     int start = 0;
@@ -234,6 +294,13 @@ public class AiReading {
     return out;
   }
 
+  /**
+   * 按回答中首次出现的顺序输出有效引用，去除重复编号及未被使用的候选。
+   *
+   * @param text 本次处理的文本
+   * @param allowed 参与本次处理的allowed集合
+   * @return 按当前筛选或转换规则得到的 List&lt;Citation&gt;
+   */
   public static List<Citation> usedCitations(String text, List<Citation> allowed) {
     var ids = new LinkedHashSet<String>();
     var matcher = Pattern.compile("\\[(p\\d+-\\d+)\\]").matcher(text);
@@ -243,6 +310,14 @@ public class AiReading {
     return ids.stream().filter(byId::containsKey).map(byId::get).toList();
   }
 
+  // 这里只验证引用编号是否属于本轮证据，不能判断回答的事实是否成立。
+  /**
+   * 替换不属于本轮证据集的编号；这里只核验编号归属，不判断陈述真伪。
+   *
+   * @param text 本次处理的文本
+   * @param allowed 参与本次处理的allowed集合
+   * @return 本次操作得到的 String
+   */
   public static String validateReferences(String text, List<Citation> allowed) {
     var ids = new HashSet<String>();
     allowed.forEach(c -> ids.add(c.id()));
@@ -251,6 +326,9 @@ public class AiReading {
         .replaceAll(m -> ids.contains(m.group(1)) ? m.group() : "[无有效引用]");
   }
 
+  /**
+   * 处理 智能阅读阅读 中的 interrupted 操作。
+   */
   private void interrupted() {
     if (Thread.currentThread().isInterrupted())
       throw new java.util.concurrent.CancellationException();

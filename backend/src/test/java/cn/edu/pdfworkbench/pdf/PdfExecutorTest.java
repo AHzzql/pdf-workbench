@@ -15,9 +15,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 
+/**
+ * 覆盖 PDFExecutor 的预期行为、边界与失败分支。
+ */
 class PdfExecutorTest {
   @TempDir Path root;
   final ObjectMapper mapper=new ObjectMapper();
+  /**
+   * PDF，供相关断言复用。
+   *
+   * @param encrypted 是否启用「已加密」所对应的行为
+   * @param text 本次处理的文本
+   * @return 本次操作得到的 MockMultipartFile
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   private MockMultipartFile pdf(boolean encrypted,boolean text) throws IOException {
     try(var document=new PDDocument();var bytes=new ByteArrayOutputStream()) {
       var page=new PDPage(); document.addPage(page);
@@ -29,7 +40,17 @@ class PdfExecutorTest {
       document.save(bytes); return new MockMultipartFile("file","sample.pdf","application/pdf",bytes.toByteArray());
     }
   }
+  /**
+   * 验证「为空」场景的行为与断言。
+   *
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   private void empty() throws IOException { try(var files=Files.list(root)) { assertEquals(0,files.count()); } }
+  /**
+   * 验证「阅读返回内容和Cleans工作区」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void readingReturnsContentAndCleansWorkspace() throws Exception {
     try(var executor=new PdfExecutor(mapper,1,200,1000000,root.toString())) {
       var parsed=executor.execute(pdf(false,true),null,"READING",null,Map.of(),(input,output,result)-> {
@@ -42,6 +63,11 @@ class PdfExecutorTest {
     }
     empty();
   }
+  /**
+   * 验证「密码错误RetainCodes和Next请求Succeeds」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void passwordErrorsRetainCodesAndNextRequestSucceeds() throws Exception {
     try(var executor=new PdfExecutor(mapper,1,200,1000000,root.toString())) {
       var file=pdf(true,true);
@@ -53,6 +79,11 @@ class PdfExecutorTest {
     }
     empty();
   }
+  /**
+   * 验证「格式有误和Blank阅读Retain失败Semantics」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void malformedAndBlankReadingRetainFailureSemantics() throws Exception {
     try(var executor=new PdfExecutor(mapper,1,200,1000000,root.toString())) {
       assertThrows(IOException.class,()->executor.execute(new MockMultipartFile("file","%PDF-broken".getBytes()),null,"INFO",null,Map.of(),(i,o,r)->null));
@@ -62,6 +93,11 @@ class PdfExecutorTest {
     }
     empty();
   }
+  /**
+   * 验证「无效Regex和输出限额ReleaseSlot」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void invalidRegexAndOutputLimitReleaseSlot() throws Exception {
     try(var executor=new PdfExecutor(mapper,1,200,1000000,root.toString())) {
       var error=assertThrows(PdfParameterException.class,()->executor.execute(pdf(false,true),null,"SEARCH",new SearchOptions(null,"[",0),Map.of(),(i,o,r)->null));
@@ -73,6 +109,11 @@ class PdfExecutorTest {
     }
     empty();
   }
+  /**
+   * 验证「oversizedParametersNeverReachChild」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void oversizedParametersNeverReachChild() throws Exception {
     try(var executor=new PdfExecutor(mapper,1,200,1000000,root.toString())) {
       var error=assertThrows(ApiException.class,()->executor.execute(pdf(false,true),"x".repeat(65536),"INFO",null,Map.of(),(i,o,r)->null));
@@ -80,17 +121,48 @@ class PdfExecutorTest {
     }
     empty();
   }
+  /**
+   * 验证「请求描述RedactsSecrets」场景的行为与断言。
+   */
   @Test void requestDescriptionRedactsSecrets() {
     var request=new PdfJobRequest("SIGN","secret",mapper.valueToTree(Map.of("certificatePassword","private")),200,1000);
     assertFalse(request.toString().contains("secret")); assertFalse(request.toString().contains("private"));
   }
+  /**
+   * 验证「actualUpload字节Are有上限的IndependentlyOfDeclared大小」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void actualUploadBytesAreBoundedIndependentlyOfDeclaredSize() throws Exception {
     var file = new MockMultipartFile("file", new byte[]{1}) {
+      /**
+       * 读取大小，供相关断言复用。
+       *
+       * @return 换算后的数值或位置；具体单位与参数保持一致
+       */
       @Override public long getSize() { return 1; }
+      /**
+       * 读取输入流，供相关断言复用。
+       *
+       * @return 本次操作得到的 InputStream
+       */
       @Override public InputStream getInputStream() {
         return new InputStream() {
           long remaining = 52428801L;
+          /**
+           * read，供相关断言复用。
+           *
+           * @return 换算后的数值或位置；具体单位与参数保持一致
+           */
           @Override public int read() { return remaining-- > 0 ? 0 : -1; }
+          /**
+           * read，供相关断言复用。
+           *
+           * @param buffer 本次处理使用的缓冲区
+           * @param offset 起始偏移，单位沿用调用方约定
+           * @param length 要处理的数据长度
+           * @return 换算后的数值或位置；具体单位与参数保持一致
+           */
           @Override public int read(byte[] buffer, int offset, int length) {
             if (remaining == 0) return -1;
             int count = (int) Math.min(remaining, length);
@@ -112,11 +184,22 @@ class PdfExecutorTest {
     empty();
   }
 
+  /**
+   * 验证「tools和阅读UploadShareAdmissionCapacity」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void toolsAndReadingUploadShareAdmissionCapacity() throws Exception {
     var entered = new java.util.concurrent.CountDownLatch(1);
     var release = new java.util.concurrent.CountDownLatch(1);
     var ordinary = pdf(false, true);
     var blocking = new MockMultipartFile("file", ordinary.getBytes()) {
+      /**
+       * 读取输入流，供相关断言复用。
+       *
+       * @return 本次操作得到的 InputStream
+       * @throws IOException 读取、写入或关闭输入输出资源失败
+       */
       @Override public InputStream getInputStream() throws IOException {
         entered.countDown();
         try {

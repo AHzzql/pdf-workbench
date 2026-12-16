@@ -10,6 +10,11 @@ import java.util.stream.IntStream;
 public record PageSelection(List<Integer> pages) {
   private static final Pattern RANGE = Pattern.compile("([0-9]+)(?:\\s*-\\s*([0-9]+))?");
 
+  /**
+   * 构造 PageSelection，保存该组件运行时使用的依赖或初始参数。
+   *
+   * @param pages 待处理页面的选择范围
+   */
   public PageSelection {
     pages = List.copyOf(pages);
     if (pages.stream().anyMatch(page -> page < 1)) {

@@ -10,6 +10,9 @@ import org.springframework.stereotype.Service;
 /** 将阅读指令解析为受限操作；模型返回的范围仍由服务端验证。 */
 @Service
 public class AiIntent {
+  /**
+   * 承载 Plan 的结构化数据，字段由构造参数定义。
+   */
   public record Plan(String mode, String pages, String chapterId, String clarification) {}
 
   private final AiModelClient models;
@@ -17,11 +20,26 @@ public class AiIntent {
   private static final Set<String> ACTIONS =
       Set.of("ASK", "BRIEF", "DETAILED", "CHAPTER", "OUTLINE", "CLARIFY");
 
+  /**
+   * 构造 AiIntent，保存该组件运行时使用的依赖或初始参数。
+   *
+   * @param models 传入的 AiModelClient 类型参数 models
+   * @param json 用于对象与 JSON 相互转换的映射器
+   */
   public AiIntent(AiModelClient models, ObjectMapper json) {
     this.models = models;
     this.json = json;
   }
 
+  /**
+   * 结合近期用户问题和章节目录解析意图；模式或范围无法确认时返回澄清计划。
+   *
+   * @param question 传入的 String 类型参数 question
+   * @param content 解析、检索或存储所用的文档内容
+   * @param pageCount 输入文档的总页数
+   * @param history 参与本次处理的历史消息集合
+   * @return 本次操作得到的 Plan
+   */
   public Plan resolve(String question, Content content, int pageCount, List<Message> history) {
     String system =
         """
@@ -42,17 +60,48 @@ public class AiIntent {
         """;
     try {
       var previous =
-          history.reversed().stream().filter(m -> m.role().equals("user")).limit(6)
-              .toList().reversed().stream()
-              .map(m -> Map.of("question", m.question(), "pages", Objects.toString(m.pages(), ""),
-                  "chapterId", Objects.toString(m.chapterId(), "")))
+          history.reversed().stream()
+              .filter(m -> m.role().equals("user"))
+              .limit(6)
+              .toList()
+              .reversed()
+              .stream()
+              .map(m ->
+                  Map.of(
+                      "question",
+                      m.question(),
+                      "pages",
+                      Objects.toString(m.pages(), ""),
+                      "chapterId",
+                      Objects.toString(m.chapterId(), "")))
               .toList();
-      var chapters = content.chapters().stream().limit(100)
-          .map(c -> Map.of("id", c.id(), "title", c.title().substring(0, Math.min(160, c.title().length())),
-              "page", c.page(), "endPage", c.endPage()))
-          .toList();
-      String response = models.complete(system, json.writeValueAsString(Map.of(
-          "pageCount", pageCount, "chapters", chapters, "history", previous, "question", question)));
+      var chapters =
+          content.chapters().stream()
+              .limit(100)
+              .map(c ->
+                  Map.of(
+                      "id",
+                      c.id(),
+                      "title",
+                      c.title().substring(0, Math.min(160, c.title().length())),
+                      "page",
+                      c.page(),
+                      "endPage",
+                      c.endPage()))
+              .toList();
+      String response =
+          models.complete(
+              system,
+              json.writeValueAsString(
+                  Map.of(
+                      "pageCount",
+                      pageCount,
+                      "chapters",
+                      chapters,
+                      "history",
+                      previous,
+                      "question",
+                      question)));
       if (response == null || response.length() > 4000) throw invalid();
       String raw =
           response.strip().replaceFirst("^```(?:json)?\\s*", "").replaceFirst("\\s*```$", "");
@@ -89,6 +138,11 @@ public class AiIntent {
     }
   }
 
+  /**
+   * 计算或读取无效，供本类的调用方使用。
+   *
+   * @return 本次操作得到的 ApiException
+   */
   private static ApiException invalid() {
     return new ApiException(502, "INVALID_READING_INTENT", "阅读指令识别失败，请重试或明确任务与页码范围");
   }

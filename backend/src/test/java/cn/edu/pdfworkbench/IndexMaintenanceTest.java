@@ -10,9 +10,15 @@ import cn.edu.pdfworkbench.tasks.TaskSettings;
 import java.util.*;
 import org.junit.jupiter.api.*;
 
+/**
+ * 覆盖 索引清理维护 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class IndexMaintenanceTest {
   static final TestServices DATABASE = new TestServices();
+  /**
+   * close，供相关断言复用。
+   */
   @AfterAll static void close() { DATABASE.close(); }
   final String owner = UUID.randomUUID().toString();
   final String document = UUID.randomUUID().toString();
@@ -21,6 +27,9 @@ class IndexMaintenanceTest {
   ElasticsearchIndex index;
   IndexMaintenance maintenance;
 
+  /**
+   * setup，供相关断言复用。
+   */
   @BeforeEach void setup() {
     index = mock(ElasticsearchIndex.class);
     when(index.generations(anyMap(), eq(32))).thenReturn(new GenerationPage(List.of(item), Map.of()));
@@ -28,14 +37,28 @@ class IndexMaintenanceTest {
         new TaskSettings("pdf-workbench.gc-test", "all", 30, 128, 3, 900), 600);
     DATABASE.jdbc().update("INSERT INTO ai_documents(workspace_id,id,payload) VALUES(?::uuid,?::uuid,'{}'::jsonb)", owner, document);
   }
+  /**
+   * 停止，供相关断言复用。
+   */
   @AfterEach void stop() {
     maintenance.stop();
     DATABASE.jdbc().update("DELETE FROM index_gc_candidates WHERE workspace_id=?::uuid", owner);
     DATABASE.jdbc().update("DELETE FROM ai_documents WHERE workspace_id=?::uuid", owner);
   }
+  /**
+   * candidates，供相关断言复用。
+   *
+   * @return 换算后的数值或位置；具体单位与参数保持一致
+   */
   int candidates() { return DATABASE.jdbc().queryForObject("SELECT count(*) FROM index_gc_candidates WHERE workspace_id=?::uuid", Integer.class, owner); }
+  /**
+   * age，供相关断言复用。
+   */
   void age() { DATABASE.jdbc().update("UPDATE index_gc_candidates SET observed_at=clock_timestamp()-interval '11 minutes' WHERE workspace_id=?::uuid", owner); }
 
+  /**
+   * 验证「observes之前Deleting和保留Authoritative文档」场景的行为与断言。
+   */
   @Test void observesBeforeDeletingAndPreservesAuthoritativeDocument() {
     maintenance.sweep(); assertEquals(1, candidates()); verify(index, never()).delete(anyString(), anyString(), anyString());
     maintenance.sweep(); assertEquals(1, candidates());
@@ -43,6 +66,9 @@ class IndexMaintenanceTest {
     verify(index).delete(owner, document, generation); assertEquals(0, candidates());
     assertEquals(1, DATABASE.jdbc().queryForObject("SELECT count(*) FROM ai_documents WHERE workspace_id=?::uuid", Integer.class, owner));
   }
+  /**
+   * 验证「当前状态和LiveBuildGenerationsAreProtected」场景的行为与断言。
+   */
   @Test void currentAndLiveBuildGenerationsAreProtected() {
     DATABASE.jdbc().update("UPDATE ai_documents SET index_generation=?::uuid WHERE workspace_id=?::uuid", generation, owner);
     maintenance.sweep(); assertEquals(0, candidates());
@@ -50,24 +76,36 @@ class IndexMaintenanceTest {
     maintenance.sweep(); assertEquals(0, candidates());
     verify(index, never()).delete(anyString(), anyString(), anyString());
   }
+  /**
+   * 验证「publicationDuringGraceCancelsCandidate」场景的行为与断言。
+   */
   @Test void publicationDuringGraceCancelsCandidate() {
     maintenance.sweep(); age();
     DATABASE.jdbc().update("UPDATE ai_documents SET index_generation=?::uuid WHERE workspace_id=?::uuid", generation, owner);
     maintenance.sweep(); assertEquals(0, candidates());
     verify(index, never()).delete(anyString(), anyString(), anyString());
   }
+  /**
+   * 验证「failedDeletionRetainsCandidate用于重试」场景的行为与断言。
+   */
   @Test void failedDeletionRetainsCandidateForRetry() {
     maintenance.sweep(); age();
     doThrow(new ApiException(503,"SEARCH_UNAVAILABLE","fixture")).doNothing().when(index).delete(owner, document, generation);
     assertThrows(ApiException.class, maintenance::sweep); assertEquals(1, candidates());
     maintenance.sweep(); assertEquals(0, candidates()); verify(index, times(2)).delete(owner, document, generation);
   }
+  /**
+   * 验证「过期Build和缺少文档AreReconciled」场景的行为与断言。
+   */
   @Test void expiredBuildAndMissingDocumentAreReconciled() {
     DATABASE.jdbc().update("UPDATE ai_documents SET index_build_token=?::uuid,index_lease_until=clock_timestamp()-interval '1 minute' WHERE workspace_id=?::uuid", generation, owner);
     maintenance.sweep(); age();
     DATABASE.jdbc().update("DELETE FROM ai_documents WHERE workspace_id=?::uuid", owner);
     maintenance.sweep(); assertEquals(0, candidates()); verify(index).delete(owner, document, generation);
   }
+  /**
+   * 验证「candidateSurvives清理维护Restart和缺少搜索存储桶」场景的行为与断言。
+   */
   @Test void candidateSurvivesMaintenanceRestartAndMissingSearchBucket() {
     maintenance.sweep(); age(); maintenance.stop();
     when(index.generations(anyMap(), eq(32))).thenReturn(new GenerationPage(List.of(), Map.of()));
@@ -75,6 +113,11 @@ class IndexMaintenanceTest {
         new TaskSettings("pdf-workbench.gc-test", "all", 30, 128, 3, 900), 600);
     maintenance.sweep(); assertEquals(0, candidates()); verify(index).delete(owner, document, generation);
   }
+  /**
+   * 验证「locked文档是Skipped不依赖DeletingIts搜索代次」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void lockedDocumentIsSkippedWithoutDeletingItsSearchGeneration() throws Exception {
     maintenance.sweep(); age();
     try (var connection = DATABASE.jdbc().getDataSource().getConnection()) {
@@ -90,6 +133,9 @@ class IndexMaintenanceTest {
     verify(index).delete(owner, document, generation);
   }
 
+  /**
+   * 验证「realElasticsearchPagination和清理保留当前状态和LiveBuild」场景的行为与断言。
+   */
   @Test void realElasticsearchPaginationAndCleanupPreserveCurrentAndLiveBuild() {
     var actual = new ElasticsearchIndex(DATABASE.searchSettings(), new com.fasterxml.jackson.databind.ObjectMapper());
     actual.ensureIndex();

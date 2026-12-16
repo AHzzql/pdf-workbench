@@ -15,9 +15,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 智能阅读阅读 的预期行为、边界与失败分支。
+ */
 class AiReadingTest {
   @TempDir Path root;
 
+  /**
+   * 验证「访问范围RestrictsBoth页码集合和章节Offsets」场景的行为与断言。
+   */
   @Test
   void scopeRestrictsBothPagesAndChapterOffsets() {
     var chunks =
@@ -32,6 +38,9 @@ class AiReadingTest {
     assertThrows(ApiException.class, () -> AiReading.select(content, null, "unknown", 2));
   }
 
+  /**
+   * 验证「引用CannotEscapeRetrievedEvidence」场景的行为与断言。
+   */
   @Test
   void citationsCannotEscapeRetrievedEvidence() {
     var citation = new Citation("p2-0", "document", 2, "Evidence", List.of());
@@ -40,6 +49,11 @@ class AiReadingTest {
     assertFalse(AiReading.validateReferences(text, List.of(citation)).contains("p999-0"));
   }
 
+  /**
+   * 验证「long摘要使用MultipleEvidenceGroups和保留源数据Ids」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void longSummaryUsesMultipleEvidenceGroupsAndPreservesSourceIds() throws Exception {
     var repository = mock(AiRepository.class);
@@ -91,6 +105,9 @@ class AiReadingTest {
     verifyNoInteractions(retrieval);
   }
 
+  /**
+   * 验证「repositoryReopens历史消息不依赖StoppingAnotherInstancesRun」场景的行为与断言。
+   */
   @Tag("compose")
   @Test
   void repositoryReopensHistoryWithoutStoppingAnotherInstancesRun() {
@@ -140,10 +157,24 @@ class AiReadingTest {
     }
   }
 
+  /**
+   * 文本块，供相关断言复用。
+   *
+   * @param id 当前资源的唯一标识
+   * @param page 要处理的页面或页码
+   * @param start 起始位置或下界
+   * @param text 本次处理的文本
+   * @return 本次操作得到的 Chunk
+   */
   private Chunk chunk(String id, int page, int start, String text) {
     return new Chunk(id, page, start, start + text.length(), text, List.of());
   }
 
+  /**
+   * 验证「welcome使用DistributedEvidence不依赖索引或IntermediateSummaries」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void welcomeUsesDistributedEvidenceWithoutIndexOrIntermediateSummaries() throws Exception {
     var repository=mock(AiRepository.class);var model=mock(AiModelClient.class);

@@ -12,7 +12,19 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+/**
+ * 承载 SigningMaterial 的结构化数据，字段由构造参数定义。
+ */
 record SigningMaterial(PrivateKey privateKey, List<X509Certificate> chain) {
+  /**
+   * load。
+   *
+   * <p>调用存储层的 load 方法取得处理结果。
+   *
+   * @param options 控制本次操作的选项
+   * @return 本次操作得到的 SigningMaterial
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   static SigningMaterial load(SigningOptions options) throws IOException {
     char[] password = options.certificatePassword();
     try {

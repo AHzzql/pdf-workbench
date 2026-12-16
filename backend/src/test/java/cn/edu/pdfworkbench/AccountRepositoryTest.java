@@ -8,9 +8,15 @@ import java.nio.file.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 账户Repository 的预期行为、边界与失败分支。
+ */
 class AccountRepositoryTest {
   @TempDir Path directory;
 
+  /**
+   * 验证「persists和拒绝重复项Normalized邮箱」场景的行为与断言。
+   */
   @Tag("compose")
   @Test
   void persistsAndRejectsDuplicateNormalizedEmail() {
@@ -31,6 +37,11 @@ class AccountRepositoryTest {
     }
   }
 
+  /**
+   * 验证「存储错误AreStable」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void storageErrorsAreStable() throws Exception {
     var data = new org.springframework.jdbc.datasource.DriverManagerDataSource(

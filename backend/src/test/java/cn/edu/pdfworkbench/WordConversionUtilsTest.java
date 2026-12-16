@@ -35,9 +35,17 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.w3c.dom.Element;
 
+/**
+ * 覆盖 WordConversionUtils 的预期行为、边界与失败分支。
+ */
 class WordConversionUtilsTest {
   @TempDir Path dir;
 
+  /**
+   * 验证「convertsActualPDF页码集合IntoEditableWord段落」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void convertsActualPdfPagesIntoEditableWordParagraphs() throws Exception {
     Path input = dir.resolve("source.pdf");
     try (var pdf = new PDDocument()) {
@@ -76,6 +84,11 @@ class WordConversionUtilsTest {
     }
   }
 
+  /**
+   * 验证「拒绝AnEntirelyBlankPDF」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void rejectsAnEntirelyBlankPdf() throws Exception {
     Path input = dir.resolve("blank.pdf");
     try (var pdf = new PDDocument()) {
@@ -89,6 +102,11 @@ class WordConversionUtilsTest {
     assertEquals(0, output.size());
   }
 
+  /**
+   * 验证「保留Editable表格和EmbeddedPicture」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void preservesEditableTableAndEmbeddedPicture() throws Exception {
     Path input = dir.resolve("layout.pdf");
     try (var pdf = new PDDocument()) {
@@ -143,6 +161,11 @@ class WordConversionUtilsTest {
     }
   }
 
+  /**
+   * 验证「保留An图片仅页面不依赖InventingEditable文本」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void preservesAnImageOnlyPageWithoutInventingEditableText() throws Exception {
     Path input = dir.resolve("scan.pdf");
     try (var pdf = new PDDocument()) {
@@ -163,12 +186,22 @@ class WordConversionUtilsTest {
     }
   }
 
+  /**
+   * 验证「拒绝Wrong格式之前Calling写入器」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void rejectsWrongFormatBeforeCallingWriter() throws Exception {
     Path input = Files.writeString(dir.resolve("input.docx"), "not a Word document");
     var error = assertThrows(ApiException.class, () -> WordConversionUtils.wordToPdf(input, 300));
     assertEquals("UNSUPPORTED_FORMAT", error.code());
   }
 
+  /**
+   * 验证「拒绝Word带有AnExternalDataRelationship之前Calling写入器」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void rejectsWordWithAnExternalDataRelationshipBeforeCallingWriter() throws Exception {
     Path input = dir.resolve("input.docx");
     try (var word = new XWPFDocument(); var output = Files.newOutputStream(input)) {

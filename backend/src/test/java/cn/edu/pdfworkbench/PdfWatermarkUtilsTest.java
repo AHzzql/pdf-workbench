@@ -21,9 +21,19 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/**
+ * 覆盖 PDF水印Utils 的预期行为、边界与失败分支。
+ */
 class PdfWatermarkUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 示例，供相关断言复用。
+   *
+   * @param rotation 调用方要求的旋转角度
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private Path sample(int rotation) throws Exception {
     Path source = directory.resolve("source.pdf");
     try (var document = new PDDocument()) {
@@ -37,6 +47,11 @@ class PdfWatermarkUtilsTest {
     return source;
   }
 
+  /**
+   * 验证「writesChinese遇到Selected页面和保留Other页面」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void writesChineseOnSelectedPageAndPreservesOtherPage() throws Exception {
     Path input = sample(0), output = directory.resolve("text.pdf");
@@ -72,6 +87,12 @@ class PdfWatermarkUtilsTest {
     }
   }
 
+  /**
+   * 验证「图片Placement使用默认值UserSpaceAcross页面Rotations」场景的行为与断言。
+   *
+   * @param rotation 调用方要求的旋转角度
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @ParameterizedTest
   @ValueSource(ints = {0, 90, 180, 270})
   void imagePlacementUsesDefaultUserSpaceAcrossPageRotations(int rotation) throws Exception {
@@ -112,6 +133,11 @@ class PdfWatermarkUtilsTest {
     }
   }
 
+  /**
+   * 验证「拒绝无效Parameters图片和缺少字形」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsInvalidParametersImagesAndMissingGlyphs() throws Exception {
     Path input = sample(0), output = directory.resolve("out.pdf");
@@ -152,6 +178,11 @@ class PdfWatermarkUtilsTest {
     assertFalse(Files.exists(output));
   }
 
+  /**
+   * 验证「supportsJpeg旋转角度和保留Encryption」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void supportsJpegRotationAndPreservesEncryption() throws Exception {
     Path input = sample(0),
@@ -190,6 +221,11 @@ class PdfWatermarkUtilsTest {
     }
   }
 
+  /**
+   * 验证「拒绝Signed输入和Leaves已存在输出Untouched」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsSignedInputAndLeavesExistingOutputUntouched() throws Exception {
     Path input = sample(0),

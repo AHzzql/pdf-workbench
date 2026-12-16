@@ -15,9 +15,17 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 PDF图片Utils 的预期行为、边界与失败分支。
+ */
 class PdfImageUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 验证「extractsRawStreamsDeduplicates和ExportsPixels」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsRawStreamsDeduplicatesAndExportsPixels() throws Exception {
     Path input = directory.resolve("images.pdf");
@@ -56,6 +64,11 @@ class PdfImageUtilsTest {
     }
   }
 
+  /**
+   * 验证「exportsTransparency和WhiteJpegBackground」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void exportsTransparencyAndWhiteJpegBackground() throws Exception {
     Path input = directory.resolve("alpha.pdf");
@@ -79,6 +92,11 @@ class PdfImageUtilsTest {
     assertEquals(0xFFFFFF, ImageIO.read(jpg.getFirst().file().toFile()).getRGB(0, 0) & 0xFFFFFF);
   }
 
+  /**
+   * 验证「readsInline图片和处理No图片」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void readsInlineImagesAndHandlesNoImages() throws Exception {
     Path input = directory.resolve("inline.pdf");
@@ -115,6 +133,11 @@ class PdfImageUtilsTest {
         () -> PdfImageUtils.extract(directory.resolve("missing"), null));
   }
 
+  /**
+   * 验证「includesNested和Unused资源不依赖重复项Streams」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void includesNestedAndUnusedResourcesWithoutDuplicateStreams() throws Exception {
     Path input = directory.resolve("nested.pdf");
@@ -162,6 +185,11 @@ class PdfImageUtilsTest {
     assertEquals(before, data.getFirst().rawData()[0]);
   }
 
+  /**
+   * 验证「readsInline图片InsideUnusedForms」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void readsInlineImagesInsideUnusedForms() throws Exception {
     Path input = directory.resolve("unused-form.pdf");
@@ -188,6 +216,11 @@ class PdfImageUtilsTest {
     assertArrayEquals(new byte[] {0, (byte) 255, 0}, images.getFirst().rawData());
   }
 
+  /**
+   * 验证「拒绝Damaged文件和无效输出Directories」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsDamagedFilesAndInvalidOutputDirectories() throws Exception {
     Path damaged = Files.writeString(directory.resolve("broken.pdf"), "%PDF-1.7 broken");

@@ -10,6 +10,9 @@ import org.apache.pdfbox.pdmodel.encryption.StandardProtectionPolicy;
 
 /** 使用 AES 加密新 PDF 并设置标准文档权限。 */
 public final class PdfEncryptionUtils {
+  /**
+   * 构造 PdfEncryptionUtils，使用类中定义的默认初始状态。
+   */
   private PdfEncryptionUtils() {}
 
   /**
@@ -54,6 +57,11 @@ public final class PdfEncryptionUtils {
     }
   }
 
+  /**
+   * validate。
+   *
+   * @param options 控制本次操作的选项
+   */
   private static void validate(EncryptionOptions options) {
     if (options == null || (options.keyLength() != 128 && options.keyLength() != 256)) {
       throw new IllegalArgumentException("AES 密钥长度必须为 128 或 256");

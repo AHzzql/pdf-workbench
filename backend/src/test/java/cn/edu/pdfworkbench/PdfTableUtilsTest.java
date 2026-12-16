@@ -16,9 +16,19 @@ import org.apache.pdfbox.pdmodel.PDPageContentStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 PDF表格Utils 的预期行为、边界与失败分支。
+ */
 class PdfTableUtilsTest {
   @TempDir Path directory;
 
+  /**
+   * 示例，供相关断言复用。
+   *
+   * @param grid 是否启用「grid」所对应的行为
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private Path sample(boolean grid) throws Exception {
     Path file = directory.resolve(grid ? "table.pdf" : "borderless.pdf");
     try (var doc = new PDDocument()) {
@@ -48,6 +58,11 @@ class PdfTableUtilsTest {
     return file;
   }
 
+  /**
+   * 验证「extractsGrid和保留为空Cells」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsGridAndKeepsEmptyCells() throws Exception {
     var table = PdfTableUtils.extract(sample(true), null, new TableOptions(null, null)).getFirst();
@@ -59,6 +74,11 @@ class PdfTableUtilsTest {
     assertEquals(1, table.page());
   }
 
+  /**
+   * 验证「拒绝无效Selections和确实不InferBorderless表格」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsInvalidSelectionsAndDoesNotInferBorderlessTables() throws Exception {
     assertTrue(PdfTableUtils.extract(sample(false), null, new TableOptions(null, null)).isEmpty());
@@ -74,6 +94,11 @@ class PdfTableUtilsTest {
         () -> PdfTableUtils.extract(file, null, new TableOptions(null, new Rect(0, 0, -1, 10))));
   }
 
+  /**
+   * 验证「writesQuotedCSV 导出带有FormulaProtection」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void writesQuotedCsvWithFormulaProtection() throws Exception {
     var table =
@@ -87,6 +112,11 @@ class PdfTableUtilsTest {
     assertThrows(java.io.IOException.class, () -> PdfTableUtils.writeCsv(table, directory));
   }
 
+  /**
+   * 验证「extractsChineseMultilineCells来自矩形Borders」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsChineseMultilineCellsFromRectangleBorders() throws Exception {
     Path file = directory.resolve("chinese-grid.pdf");
@@ -114,6 +144,11 @@ class PdfTableUtilsTest {
     assertEquals(2, table.rows().size());
   }
 
+  /**
+   * 验证「separatesDisconnected表格」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void separatesDisconnectedTables() throws Exception {
     Path file = directory.resolve("multiple.pdf");
@@ -144,6 +179,11 @@ class PdfTableUtilsTest {
             .size());
   }
 
+  /**
+   * 验证「处理为空页码集合和格式有误文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void handlesEmptyPagesAndMalformedFiles() throws Exception {
     Path file = directory.resolve("empty.pdf");
@@ -161,6 +201,11 @@ class PdfTableUtilsTest {
         () -> new TableData(1, new Rect(0, 0, 1, 1), List.of(List.of("a"), List.of("a", "b"))));
   }
 
+  /**
+   * 验证「decorative矩形是不A表格」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void decorativeRectangleIsNotATable() throws Exception {
     Path input = directory.resolve("decorative.pdf");
@@ -173,6 +218,11 @@ class PdfTableUtilsTest {
     }
     assertTrue(PdfTableUtils.extract(input,null,new TableOptions(null,null)).isEmpty());
   }
+  /**
+   * 验证「filledParagraphBackgroundsAre不表格Borders」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void filledParagraphBackgroundsAreNotTableBorders() throws Exception {
     Path file = directory.resolve("paragraph-backgrounds.pdf");
@@ -192,6 +242,11 @@ class PdfTableUtilsTest {
     assertTrue(PdfTableUtils.extract(file, null, new TableOptions(null, null)).isEmpty());
   }
 
+  /**
+   * 验证「extractsGridDrawn带有ThinFilledRectangles」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsGridDrawnWithThinFilledRectangles() throws Exception {
     Path file = directory.resolve("filled-lines.pdf");

@@ -29,15 +29,29 @@ public class AiModelClient {
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
   private volatile OpenAiApi api;
 
+  /**
+   * 构造 AiModelClient，保存该组件运行时使用的依赖或初始参数。
+   *
+   * @param settings 当前组件的配置对象
+   * @param json 用于对象与 JSON 相互转换的映射器
+   */
   public AiModelClient(AiSettings settings, ObjectMapper json) {
     this.settings = settings;
     this.json = json;
   }
 
+  /**
+   * requireConfigured。
+   */
   public void requireConfigured() {
     if (!settings.configured()) throw new ApiException(503, "AI_NOT_CONFIGURED", "尚未配置 AI 模型密钥");
   }
 
+  /**
+   * 处理 智能阅读模型Client 中的 API 操作。
+   *
+   * @return 本次操作得到的 OpenAiApi
+   */
   private synchronized OpenAiApi api() {
     requireConfigured();
     if (api == null) {
@@ -53,6 +67,12 @@ public class AiModelClient {
     return api;
   }
 
+  /**
+   * 为原文片段或检索问题请求向量；线程中断时不继续调用。
+   *
+   * @param texts 参与本次处理的texts集合
+   * @return 按当前筛选或转换规则得到的 List&lt;float[]&gt;
+   */
   public List<float[]> embed(List<String> texts) {
     if (Thread.currentThread().isInterrupted())
       throw new java.util.concurrent.CancellationException();
@@ -71,11 +91,22 @@ public class AiModelClient {
     }
   }
 
+  /**
+   * 逐段交付模型输出，分别限制相邻响应间隔和整次生成时长。
+   *
+   * @param system 传入的 String 类型参数 system
+   * @param user 传入的 String 类型参数 user
+   * @param consumer 由本方法按约定调用的消费者回调
+   */
   public void stream(String system, String user, Consumer<String> consumer) {
-    var transport=HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    var transport = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
     try {
-      var streamApi=api().mutate().webClientBuilder(WebClient.builder()
-          .clientConnector(new JdkClientHttpConnector(transport))).build();
+      var streamApi =
+          api()
+              .mutate()
+              .webClientBuilder(
+                  WebClient.builder().clientConnector(new JdkClientHttpConnector(transport)))
+              .build();
       var model =
           OpenAiChatModel.builder()
               .openAiApi(streamApi)
@@ -87,14 +118,13 @@ public class AiModelClient {
                       .build())
               .retryTemplate(RetryTemplate.builder().maxAttempts(1).build())
               .build();
+      // 流式请求同时限制等待下一段输出的时长，以及整次生成的总时长。
       model.stream(new Prompt(List.of(new SystemMessage(system), new UserMessage(user))))
           .timeout(Duration.ofSeconds(90))
-          .doOnNext(
-              response -> {
-                if (response.getResult() != null
-                    && response.getResult().getOutput().getText() != null)
-                  consumer.accept(response.getResult().getOutput().getText());
-              })
+          .doOnNext(response -> {
+            if (response.getResult() != null && response.getResult().getOutput().getText() != null)
+              consumer.accept(response.getResult().getOutput().getText());
+          })
           .blockLast(Duration.ofMinutes(8));
     } catch (RuntimeException e) {
       throw modelError(e);
@@ -104,6 +134,13 @@ public class AiModelClient {
     }
   }
 
+  /**
+   * 聚合流式输出为完整文本，超过字符限额时中断。
+   *
+   * @param system 传入的 String 类型参数 system
+   * @param user 传入的 String 类型参数 user
+   * @return 本次操作得到的 String
+   */
   public String complete(String system, String user) {
     var out = new StringBuilder();
     stream(
@@ -117,6 +154,13 @@ public class AiModelClient {
     return out.toString();
   }
 
+  /**
+   * 重排证据候选并核对响应下标，返回候选位置而不是模型生成的正文。
+   *
+   * @param query 本次处理使用的查询
+   * @param documents 参与本次处理的文档集合
+   * @return 按当前筛选或转换规则得到的 List&lt;Integer&gt;
+   */
   public List<Integer> rerank(String query, List<String> documents) {
     requireConfigured();
     if (documents.isEmpty()) return List.of();
@@ -157,6 +201,12 @@ public class AiModelClient {
     }
   }
 
+  /**
+   * 模型错误。
+   *
+   * @param e 捕获到的异常实例
+   * @return 本次操作得到的 RuntimeException
+   */
   private RuntimeException modelError(Exception e) {
     if (e instanceof ApiException a) return a;
     if (Thread.currentThread().isInterrupted())

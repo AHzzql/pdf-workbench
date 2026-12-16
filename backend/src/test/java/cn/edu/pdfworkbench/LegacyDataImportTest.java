@@ -14,6 +14,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
+/**
+ * 覆盖 LegacyDataImport 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class LegacyDataImportTest {
   @TempDir Path root;
@@ -21,10 +24,21 @@ class LegacyDataImportTest {
   final String account = UUID.randomUUID().toString();
   final String id = UUID.randomUUID().toString();
 
+  /**
+   * legacy，供相关断言复用。
+   *
+   * @param path 本次操作涉及的路径
+   * @return 本次操作得到的 JdbcTemplate
+   */
   JdbcTemplate legacy(Path path) {
     return new JdbcTemplate(new DriverManagerDataSource("jdbc:h2:file:" + path.toAbsolutePath().toString().replace('\\', '/') + ";DB_CLOSE_ON_EXIT=FALSE", "sa", ""));
   }
 
+  /**
+   * 测试夹具，供相关断言复用。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   void fixture() throws Exception {
     var accounts = root.resolve("accounts");
     Files.createDirectories(accounts);
@@ -43,6 +57,11 @@ class LegacyDataImportTest {
     Files.writeString(reading.resolve(id + ".json"), "{}");
   }
 
+  /**
+   * 验证「迁移保留Identities文件和凭据和确实不OverwriteNewerData」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void migrationPreservesIdentitiesFilesAndCredentialsAndDoesNotOverwriteNewerData() throws Exception {
     fixture();
@@ -70,6 +89,11 @@ class LegacyDataImportTest {
     }
   }
 
+  /**
+   * 验证「缺少文件RollBackDatabase和缺少SourcesAreRejected」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void missingFilesRollBackDatabaseAndMissingSourcesAreRejected() throws Exception {
     fixture();

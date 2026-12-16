@@ -7,16 +7,38 @@ import cn.edu.pdfworkbench.exception.ApiException;
 import java.util.UUID;
 import org.junit.jupiter.api.*;
 
+/**
+ * 覆盖 任务Store 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class TaskStoreTest {
   static final TestServices DATABASE = new TestServices();
+  /**
+   * close，供相关断言复用。
+   */
   @AfterAll static void close() { DATABASE.close(); }
+  /**
+   * reset，供相关断言复用。
+   */
   @AfterEach void reset() { DATABASE.jdbc().execute("TRUNCATE work_tasks CASCADE"); }
   final TaskStore store = new TaskStore(DATABASE.jdbc(), new TaskSettings("pdf-workbench.test", "all", 2, 128, 2, 60));
   final String owner = UUID.randomUUID().toString(), document = UUID.randomUUID().toString();
+  /**
+   * 索引，供相关断言复用。
+   *
+   * @return 本次操作得到的 Task
+   */
   Task index() { return store.enqueue(owner, Kind.INDEX, document, document, null); }
+  /**
+   * due，供相关断言复用。
+   *
+   * @param task 本次执行的任务及其状态信息
+   */
   void due(Task task) { DATABASE.jdbc().update("UPDATE work_tasks SET available_at=clock_timestamp()-interval '1 second' WHERE id=?::uuid", task.id()); }
 
+  /**
+   * 验证「business事务和发件箱RollbackTogether」场景的行为与断言。
+   */
   @Test
   void businessTransactionAndOutboxRollbackTogether() {
     assertThrows(IllegalStateException.class, () -> store.submission(() -> {
@@ -30,6 +52,9 @@ class TaskStoreTest {
     assertEquals(1, DATABASE.jdbc().queryForObject("SELECT COUNT(*) FROM task_outbox", Integer.class));
   }
 
+  /**
+   * 验证「重复项Stale和Wrong消息路由投递CannotClaimWork」场景的行为与断言。
+   */
   @Test
   void duplicateStaleAndWrongRouteDeliveriesCannotClaimWork() {
     var task = index();
@@ -45,6 +70,9 @@ class TaskStoreTest {
     assertEquals("SUCCEEDED", store.get(task.id()).state());
   }
 
+  /**
+   * 验证「过期租约Recovers带有New投递版本和Fencing令牌」场景的行为与断言。
+   */
   @Test
   void expiredLeaseRecoversWithNewDeliveryVersionAndFencingToken() {
     var task = index(); var first = store.claim(task.id(), 1, "index");
@@ -60,6 +88,9 @@ class TaskStoreTest {
     store.succeed(next, () -> {});
   }
 
+  /**
+   * 验证「有上限的重试ProduceOneDurable死信信件事件」场景的行为与断言。
+   */
   @Test
   void boundedRetriesProduceOneDurableDeadLetterEvent() {
     var task = index(); var first = store.claim(task.id(), 1, "index");
@@ -72,6 +103,9 @@ class TaskStoreTest {
     assertThrows(LeaseLost.class, () -> store.fail(second, "FIXTURE", "duplicate", true));
   }
 
+  /**
+   * 验证「发件箱发布租约GuardsConfirmation和Backoff」场景的行为与断言。
+   */
   @Test
   void outboxPublishLeaseGuardsConfirmationAndBackoff() {
     index(); var first = store.nextEvent(); assertNotNull(first); assertNull(store.nextEvent());
@@ -84,6 +118,11 @@ class TaskStoreTest {
     var resumed = store.nextEvent(); store.published(resumed); assertNull(store.nextEvent());
   }
 
+  /**
+   * 验证「索引Publication和TombstoneUseTheSame任务之前文档Lock顺序」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void indexPublicationAndTombstoneUseTheSameTaskBeforeDocumentLockOrder() throws Exception {
     var settings=new cn.edu.pdfworkbench.ai.AiSettings(System.getProperty("java.io.tmpdir"),"","http://127.0.0.1:9","http://127.0.0.1:9","chat","embed","rank");
@@ -116,6 +155,9 @@ class TaskStoreTest {
     assertEquals("CANCELLED",store.get(claim.id()).state());
   }
 
+  /**
+   * 验证「unclaimed投递CanBeReconciled不依赖ChangingIts版本」场景的行为与断言。
+   */
   @Test
   void unclaimedDeliveryCanBeReconciledWithoutChangingItsVersion() {
     var task=index(); var event=store.nextEvent(); store.published(event);
@@ -129,6 +171,9 @@ class TaskStoreTest {
     assertEquals(0,store.recoverDeliveries());
   }
 
+  /**
+   * 验证「待处理Capacity是有上限的和CancellationFencesAcrossStoreInstances」场景的行为与断言。
+   */
   @Test
   void pendingCapacityIsBoundedAndCancellationFencesAcrossStoreInstances() {
     var limited = new TaskStore(DATABASE.jdbc(), new TaskSettings("pdf-workbench.test", "all", 2, 2, 2, 60));
@@ -143,6 +188,14 @@ class TaskStoreTest {
     assertThrows(LeaseLost.class, () -> limited.succeed(claimed, () -> fail("cancelled result")));
   }
 
+  /**
+   * failed清理，供相关断言复用。
+   *
+   * @param workspace 要访问的工作区；用于限制查询或写入范围
+   * @param doc 传入的 String 类型参数 doc
+   * @param status 调用方传入的当前状态码或业务状态
+   * @return 本次操作得到的 Task
+   */
   Task failedCleanup(String workspace, String doc, String status) {
     DATABASE.jdbc().update("INSERT INTO ai_documents(workspace_id,id,payload) VALUES(?::uuid,?::uuid,jsonb_build_object('status',?::text))",
         workspace,doc,status);
@@ -152,10 +205,18 @@ class TaskStoreTest {
     return claim;
   }
 
+  /**
+   * cooled，供相关断言复用。
+   *
+   * @param task 本次执行的任务及其状态信息
+   */
   void cooled(Task task) {
     DATABASE.jdbc().update("UPDATE work_tasks SET updated_at=clock_timestamp()-interval '16 minutes' WHERE id=?::uuid",task.id());
   }
 
+  /**
+   * 验证「failed清理Restarts之后Cooldown带有Fresh版本和截止时间」场景的行为与断言。
+   */
   @Test void failedCleanupRestartsAfterCooldownWithFreshVersionAndDeadline() {
     var old=failedCleanup(owner,document,"DELETING");
     assertEquals(0,store.reconcileCleanup());
@@ -177,6 +238,9 @@ class TaskStoreTest {
     assertEquals(0,store.reconcileCleanup());
   }
 
+  /**
+   * 验证「清理ReconciliationChecks引用State和工作区」场景的行为与断言。
+   */
   @Test void cleanupReconciliationChecksReferencesStateAndWorkspace() {
     var referenced=failedCleanup(owner,document,"DELETING"); cooled(referenced);
     String chat=UUID.randomUUID().toString();
@@ -191,6 +255,9 @@ class TaskStoreTest {
     for(var task:java.util.List.of(referenced,parsed,absent)) assertEquals("FAILED",store.get(task.id()).state());
   }
 
+  /**
+   * 验证「清理ReconciliationRespects活跃任务Capacity和RollsBack发件箱」场景的行为与断言。
+   */
   @Test void cleanupReconciliationRespectsActiveTaskCapacityAndRollsBackOutbox() {
     var failed=failedCleanup(owner,document,"DELETING"); cooled(failed);
     var replacement=store.enqueue(owner,Kind.CLEAN,document,document,null);
@@ -207,6 +274,11 @@ class TaskStoreTest {
     assertEquals("FAILED",store.get(failed.id()).state());
   }
 
+  /**
+   * 验证「清理Reconciliation是有上限的和IdempotentAcrossStores」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void cleanupReconciliationIsBoundedAndIdempotentAcrossStores() throws Exception {
     for(int i=0;i<10;i++) cooled(failedCleanup(owner,UUID.randomUUID().toString(),"DELETING"));
     var second=new TaskStore(DATABASE.jdbc(),new TaskSettings("pdf-workbench.test","all",2,128,2,60));
@@ -219,6 +291,9 @@ class TaskStoreTest {
     assertEquals(0,store.reconcileCleanup());
   }
 
+  /**
+   * 验证「清理Reconciliation确实不Overfill待处理发件箱」场景的行为与断言。
+   */
   @Test void cleanupReconciliationDoesNotOverfillPendingOutbox() {
     var task=failedCleanup(owner,document,"DELETING");cooled(task);
     for(int i=10;i<28;i++) DATABASE.jdbc().update("INSERT INTO task_outbox(task_id,dispatch_version,route) VALUES(?::uuid,?,'cleanup')",task.id(),i);
@@ -227,6 +302,11 @@ class TaskStoreTest {
     assertEquals("FAILED",store.get(task.id()).state());
   }
 
+  /**
+   * 验证「清理Reconciliation跳过文档Locked按Another事务」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void cleanupReconciliationSkipsDocumentsLockedByAnotherTransaction() throws Exception {
     var task=failedCleanup(owner,document,"DELETING");cooled(task);
     var locked=new java.util.concurrent.CountDownLatch(1);

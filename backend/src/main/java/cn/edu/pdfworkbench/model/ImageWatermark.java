@@ -12,6 +12,12 @@ public record ImageWatermark(
     float height,
     float angle,
     float opacity) {
+  /**
+   * 带有图片。
+   *
+   * @param file 本次操作使用的文件
+   * @return 本次操作得到的 ImageWatermark
+   */
   public ImageWatermark withImage(Path file) {
     return new ImageWatermark(pages, file, x, y, width, height, angle, opacity);
   }

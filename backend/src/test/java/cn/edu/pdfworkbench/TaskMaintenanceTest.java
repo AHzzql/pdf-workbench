@@ -5,7 +5,13 @@ import static org.junit.jupiter.api.Assertions.*;
 import cn.edu.pdfworkbench.tasks.*;
 import org.junit.jupiter.api.Test;
 
+/**
+ * 覆盖 任务清理维护 的预期行为、边界与失败分支。
+ */
 class TaskMaintenanceTest {
+  /**
+   * 验证「工作进程ReconcilesOutside续租心跳和DispatchThreads」场景的行为与断言。
+   */
   @Test void workerReconcilesOutsideHeartbeatAndDispatchThreads() {
     var store=mock(TaskStore.class);
     when(store.reconcileCleanup()).thenAnswer(call->{assertEquals("task-cleanup-reconciliation",Thread.currentThread().getName());return 0;});
@@ -15,6 +21,9 @@ class TaskMaintenanceTest {
     finally {service.stop();}
     assertFalse(service.isRunning());
   }
+  /**
+   * 验证「web确实不Reconcile」场景的行为与断言。
+   */
   @Test void webDoesNotReconcile() {
     var store=mock(TaskStore.class);
     var service=new TaskMaintenance(store,new TaskSettings("pdf-workbench.unit","web",30,128,3,900),new TaskRetentionSettings(7,30,30));

@@ -13,6 +13,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+/**
+ * 覆盖 智能阅读Intent 的预期行为、边界与失败分支。
+ */
 class AiIntentTest {
   final AiModelClient model = mock(AiModelClient.class);
   final AiIntent intent = new AiIntent(model, new ObjectMapper());
@@ -23,11 +26,22 @@ class AiIntentTest {
               new Chunk("p3-0", 3, 0, 8, "Evidence", List.of())),
           List.of(new Chapter("c2", "第二章 方法", 3, 0, 5, 100, "BOOKMARK")));
 
+  /**
+   * resolve，供相关断言复用。
+   *
+   * @param response 当前 HTTP 响应，用于写回结果
+   * @return 本次操作得到的 AiIntent.Plan
+   */
   AiIntent.Plan resolve(String response) {
     when(model.complete(anyString(), anyString())).thenReturn(response);
     return intent.resolve("请分析文档", content, 5, List.of());
   }
 
+  /**
+   * 验证「接受仅ValidatedWhole文档Operations」场景的行为与断言。
+   *
+   * @param mode 本次操作模式
+   */
   @ParameterizedTest
   @ValueSource(strings = {"ASK", "BRIEF", "DETAILED", "OUTLINE"})
   void acceptsOnlyValidatedWholeDocumentOperations(String mode) {
@@ -38,6 +52,9 @@ class AiIntentTest {
     assertEquals("", plan.pages());
   }
 
+  /**
+   * 验证「页面范围和章节AreResolvedAgainstReal文档」场景的行为与断言。
+   */
   @Test
   void pageRangeAndChapterAreResolvedAgainstRealDocument() {
     assertEquals(
@@ -51,6 +68,11 @@ class AiIntentTest {
             .chapterId());
   }
 
+  /**
+   * 验证「无效范围Asks用于CorrectionInsteadOfUsingWhole文档」场景的行为与断言。
+   *
+   * @param pages 待处理页面的选择范围
+   */
   @ParameterizedTest
   @ValueSource(strings = {"0", "3-8", "9", "5-3", "全部"})
   void invalidRangeAsksForCorrectionInsteadOfUsingWholeDocument(String pages) {
@@ -63,6 +85,9 @@ class AiIntentTest {
             .mode());
   }
 
+  /**
+   * 验证「缺少或未知章节NeedsClarification」场景的行为与断言。
+   */
   @Test
   void missingOrUnknownChapterNeedsClarification() {
     assertEquals(
@@ -81,6 +106,11 @@ class AiIntentTest {
             .clarification());
   }
 
+  /**
+   * 验证「格式有误模型响应失败不依赖ExecutingAnotherOperation」场景的行为与断言。
+   *
+   * @param response 当前 HTTP 响应，用于写回结果
+   */
   @ParameterizedTest
   @ValueSource(
       strings = {
@@ -95,6 +125,9 @@ class AiIntentTest {
         "INVALID_READING_INTENT", assertThrows(ApiException.class, () -> resolve(response)).code());
   }
 
+  /**
+   * 验证「历史消息和章节CatalogArePassedAsData」场景的行为与断言。
+   */
   @Test
   void historyAndChapterCatalogArePassedAsData() {
     when(model.complete(anyString(), anyString()))

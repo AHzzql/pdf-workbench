@@ -6,7 +6,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/**
+ * 覆盖 智能阅读模型协议 的预期行为、边界与失败分支。
+ */
 class AiModelProtocolTest {
+  /**
+   * 验证「heldProviderStillExposesItsFirstDelta之前Completion」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void heldProviderStillExposesItsFirstDeltaBeforeCompletion() throws Exception {
     var server=TaskNativeFixture.startModel(0);
     var first=new java.util.concurrent.CountDownLatch(1);
@@ -26,6 +34,11 @@ class AiModelProtocolTest {
     assertNull(error.get());
   }
 
+  /**
+   * 验证「interruptingThe任务关闭TheHeldProvider流」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void interruptingTheTaskClosesTheHeldProviderStream() throws Exception {
     var server=TaskNativeFixture.startModel(0);
     var first=new java.util.concurrent.CountDownLatch(1);
@@ -44,6 +57,11 @@ class AiModelProtocolTest {
       assertEquals(0,TaskNativeFixture.ACTIVE.get(),"Cancelled HTTP stream remains open at provider");
     } finally {TaskNativeFixture.HOLD.set(false);thread.interrupt();thread.join(5000);server.stop(0);}
   }
+  /**
+   * 验证「officialAdapter使用仅TheLocal向量表示Ranking和Streaming测试夹具」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void officialAdapterUsesOnlyTheLocalEmbeddingRankingAndStreamingFixture() throws Exception {
     var server=TaskNativeFixture.startModel(0);
     try {

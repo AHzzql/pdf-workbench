@@ -27,19 +27,43 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 PDF签名Utils 的预期行为、边界与失败分支。
+ */
 class PdfSignatureUtilsTest {
   private static final Path EVIDENCE = Path.of("target", "verification");
   @TempDir Path directory;
 
+  /**
+   * 创建EvidenceDirectory，供相关断言复用。
+   *
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   @BeforeAll
   static void createEvidenceDirectory() throws IOException {
     Files.createDirectories(EVIDENCE);
   }
 
+  /**
+   * 证书，供相关断言复用。
+   *
+   * @param file 本次操作使用的文件
+   * @return 本次操作得到的 X509Certificate
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   X509Certificate certificate(Path file) throws Exception {
     return certificate(file, Instant.now().minusSeconds(3600), Instant.now().plusSeconds(86400));
   }
 
+  /**
+   * 证书，供相关断言复用。
+   *
+   * @param file 本次操作使用的文件
+   * @param start 起始位置或下界
+   * @param end 结束位置或上界
+   * @return 本次操作得到的 X509Certificate
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private X509Certificate certificate(Path file, Instant start, Instant end) throws Exception {
     var generator = KeyPairGenerator.getInstance("RSA");
     generator.initialize(2048);
@@ -66,6 +90,12 @@ class PdfSignatureUtilsTest {
     return cert;
   }
 
+  /**
+   * 示例，供相关断言复用。
+   *
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private Path sample() throws Exception {
     Path input = directory.resolve("source.pdf");
     try (var document = new PDDocument()) {
@@ -79,6 +109,11 @@ class PdfSignatureUtilsTest {
     return input;
   }
 
+  /**
+   * 验证「过期证书确实不ChangeCryptographicIntegrity」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void expiredCertificateDoesNotChangeCryptographicIntegrity() throws Exception {
     Path key = directory.resolve("expired.p12"),
@@ -130,6 +165,11 @@ class PdfSignatureUtilsTest {
     assertEquals("EXPIRED", result.certificateValidity());
   }
 
+  /**
+   * 验证「构建PkixChainToSuppliedRoot」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void buildsPkixChainToSuppliedRoot() throws Exception {
     var generator = KeyPairGenerator.getInstance("RSA");
@@ -183,6 +223,11 @@ class PdfSignatureUtilsTest {
     assertEquals("TRUSTED", result.trustStatus());
   }
 
+  /**
+   * 验证「signsVerifies和Removes不依赖Changing源数据」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void signsVerifiesAndRemovesWithoutChangingSource() throws Exception {
     Path input = sample(),
@@ -221,6 +266,11 @@ class PdfSignatureUtilsTest {
         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
   }
 
+  /**
+   * 验证「detectsTampering和DistinguishesLaterRevisions」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void detectsTamperingAndDistinguishesLaterRevisions() throws Exception {
     Path input = sample(),
@@ -247,6 +297,11 @@ class PdfSignatureUtilsTest {
     assertTrue(result.hasLaterRevision());
   }
 
+  /**
+   * 验证「拒绝Bad证书Passwords和接受UnsignedBoundaries」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsBadCertificatePasswordsAndAcceptsUnsignedBoundaries() throws Exception {
     Path input = sample(),
@@ -267,6 +322,11 @@ class PdfSignatureUtilsTest {
         () -> PdfSignatureUtils.verify(directory.resolve("missing"), null, List.of()));
   }
 
+  /**
+   * 验证「retainsOrdinaryFields和Annotations当RemovingMultiple签名」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void retainsOrdinaryFieldsAndAnnotationsWhenRemovingMultipleSignatures() throws Exception {
     Path input = sample(),
@@ -313,6 +373,11 @@ class PdfSignatureUtilsTest {
     }
   }
 
+  /**
+   * 验证「拒绝格式有误Ranges和确实不信任Unrelated证书」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsMalformedRangesAndDoesNotTrustUnrelatedCertificates() throws Exception {
     Path input = sample(),
@@ -338,6 +403,11 @@ class PdfSignatureUtilsTest {
         "INVALID", PdfSignatureUtils.verify(malformed, null, List.of()).getFirst().integrity());
   }
 
+  /**
+   * 验证「拒绝过期证书和未知Aliases不依赖Replacing输出」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsExpiredCertificatesAndUnknownAliasesWithoutReplacingOutput() throws Exception {
     Path input = sample(),
@@ -360,6 +430,11 @@ class PdfSignatureUtilsTest {
     assertArrayEquals(previous, Files.readAllBytes(output));
   }
 
+  /**
+   * 验证「enforces已加密文档Permissions」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void enforcesEncryptedDocumentPermissions() throws Exception {
     Path input = sample(),
@@ -391,6 +466,11 @@ class PdfSignatureUtilsTest {
     assertTrue(error.getMessage().contains("未加密"));
     assertFalse(Files.exists(removed));
   }
+  /**
+   * 验证「distinguishesUnsupported和缺少证书来自无效签名」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void distinguishesUnsupportedAndMissingCertificateFromInvalidSignatures() throws Exception {
     Path key = directory.resolve("unknown.p12"), signed = directory.resolve("supported.pdf");
@@ -442,6 +522,11 @@ class PdfSignatureUtilsTest {
     assertEquals(Boolean.FALSE, result.hasLaterRevision());
   }
 
+  /**
+   * 验证「格式有误Byte范围确实不ReportAnUnmodifiedRevision」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void malformedByteRangeDoesNotReportAnUnmodifiedRevision() throws Exception {
     Path file = directory.resolve("malformed-range.pdf");
@@ -460,6 +545,14 @@ class PdfSignatureUtilsTest {
     assertNull(result.hasLaterRevision());
   }
 
+  /**
+   * 验证「replaceCms」场景的行为与断言。
+   *
+   * @param source 本次处理的源数据或路径
+   * @param range 本次处理使用的范围
+   * @param cms 传入的 byte[] 类型参数 cms
+   * @return 本次操作得到的 byte[]
+   */
   private static byte[] replaceCms(byte[] source, int[] range, byte[] cms) {
     byte[] bytes = source.clone();
     java.util.Arrays.fill(bytes, range[1] + 1, range[2] - 1, (byte) '0');

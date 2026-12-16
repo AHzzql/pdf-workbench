@@ -14,9 +14,17 @@ import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 Examples 的预期行为、边界与失败分支。
+ */
 class ExamplesTest {
   @TempDir Path directory;
 
+  /**
+   * 验证「allSevenExamplesRun不依赖Spring」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void allSevenExamplesRunWithoutSpring() throws Exception {
     Path source = directory.resolve("source.pdf"),

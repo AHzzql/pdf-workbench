@@ -11,7 +11,15 @@ import java.net.InetSocketAddress;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 
+/**
+ * 覆盖 Elasticsearch索引协议 的预期行为、边界与失败分支。
+ */
 class ElasticsearchIndexProtocolTest {
+  /**
+   * 验证「拒绝PartialBulkFailuresDespiteHTTPSuccess」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsPartialBulkFailuresDespiteHttpSuccess() throws Exception {
     var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -32,6 +40,9 @@ class ElasticsearchIndexProtocolTest {
     } finally { server.stop(0); }
   }
 
+  /**
+   * 验证「拒绝格式有误Vectors和UnsafeConfiguration之前Network访问权」场景的行为与断言。
+   */
   @Test
   void rejectsMalformedVectorsAndUnsafeConfigurationBeforeNetworkAccess() {
     for (var vector : List.of(new float[3], new float[1024]))
@@ -43,6 +54,11 @@ class ElasticsearchIndexProtocolTest {
     assertThrows(IllegalArgumentException.class, () -> new ElasticsearchSettings("http://name:password@localhost:9200", "u", "p", "pdf-workbench-test"));
     assertThrows(IllegalArgumentException.class, () -> new ElasticsearchSettings("http://localhost:9200", "u", "p", "../../invalid"));
   }
+  /**
+   * 验证「validates代次Pagination之前Returning清理Candidates」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void validatesGenerationPaginationBeforeReturningCleanupCandidates() throws Exception {
     var mapper = new ObjectMapper();

@@ -8,6 +8,11 @@ public record EncryptionOptions(
     boolean allowPrint,
     boolean allowCopy,
     boolean allowModify) {
+  /**
+   * 生成便于日志或调试阅读的文本表示。
+   *
+   * @return 本次操作得到的 String
+   */
   @Override
   public String toString() {
     return "EncryptionOptions[keyLength="

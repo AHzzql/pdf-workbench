@@ -22,12 +22,18 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.util.LinkedMultiValueMap;
 
+/**
+ * 覆盖 PDFAPI 的预期行为、边界与失败分支。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Tag("compose")
 class PdfApiTest {
   static final TestServices SERVICES = new TestServices();
 
+  /**
+   * 关闭Services，供相关断言复用。
+   */
   @org.junit.jupiter.api.AfterAll
   static void closeServices() { SERVICES.close(); }
 
@@ -41,6 +47,11 @@ class PdfApiTest {
     }
   }
 
+  /**
+   * configuration，供相关断言复用。
+   *
+   * @param registry 传入的 DynamicPropertyRegistry 类型参数 registry
+   */
   @DynamicPropertySource
   static void configuration(DynamicPropertyRegistry registry) {
     SERVICES.register(registry);
@@ -51,6 +62,11 @@ class PdfApiTest {
   @Autowired ObjectMapper mapper;
   byte[] sample;
 
+  /**
+   * 测试夹具，供相关断言复用。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @BeforeEach
   void fixture() throws Exception {
     try (var doc = new PDDocument();
@@ -82,6 +98,11 @@ class PdfApiTest {
     Files.write(evidence.resolve("api-sample.pdf"), sample);
   }
 
+  /**
+   * 验证「no请求文件Remain」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @AfterEach
   void noRequestFilesRemain() throws Exception {
     try (var files = Files.list(TEMP)) {
@@ -89,13 +110,30 @@ class PdfApiTest {
     }
   }
 
+  /**
+   * 回收此测试创建的临时资源，避免影响下一例。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @AfterAll
   static void cleanup() throws Exception {
     Files.deleteIfExists(TEMP);
   }
 
+  /**
+   * 资源，供相关断言复用。
+   *
+   * @param bytes 实际输入的原始字节
+   * @param name 传入的 String 类型参数 name
+   * @return 本次操作得到的 ByteArrayResource
+   */
   private ByteArrayResource resource(byte[] bytes, String name) {
     return new ByteArrayResource(bytes) {
+      /**
+       * 读取Filename，供相关断言复用。
+       *
+       * @return 本次操作得到的 String
+       */
       @Override
       public String getFilename() {
         return name;
@@ -103,6 +141,14 @@ class PdfApiTest {
     };
   }
 
+  /**
+   * post，供相关断言复用。
+   *
+   * @param endpoint 传入的 String 类型参数 endpoint
+   * @param file 本次操作使用的文件
+   * @param fields 参与本次处理的fields集合
+   * @return 本次操作得到的 ResponseEntity&lt;byte[]&gt;
+   */
   private ResponseEntity<byte[]> post(String endpoint, byte[] file, Map<String, Object> fields) {
     var body = new LinkedMultiValueMap<String, Object>();
     body.add("file", resource(file, "../../document.pdf"));
@@ -113,6 +159,11 @@ class PdfApiTest {
         "/api/v1/pdf" + endpoint, new HttpEntity<>(body, headers), byte[].class);
   }
 
+  /**
+   * 验证「extracts文本搜索Metadata表格CSV 导出和图片」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void extractsTextSearchMetadataTablesCsvAndImages() throws Exception {
     var text = post("/text", sample, Map.of());
@@ -152,6 +203,11 @@ class PdfApiTest {
     assertTrue(names.stream().anyMatch(name -> name.endsWith(".png")));
   }
 
+  /**
+   * 验证「modifies和ReopensDownloads」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void modifiesAndReopensDownloads() throws Exception {
     var encrypted =
@@ -177,6 +233,11 @@ class PdfApiTest {
     assertEquals(0, mapper.readTree(post("/signatures/verify", sample, Map.of()).getBody()).size());
   }
 
+  /**
+   * 验证「signsVerifies和RemovesThroughHTTP」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void signsVerifiesAndRemovesThroughHttp() throws Exception {
     Path certificate = Files.createTempFile("api-certificate-", ".p12");
@@ -204,6 +265,11 @@ class PdfApiTest {
     }
   }
 
+  /**
+   * 验证「拒绝无效输入不依赖SensitiveDetails」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void rejectsInvalidInputWithoutSensitiveDetails() throws Exception {
     assertEquals(415, post("/text", "invalid".getBytes(), Map.of()).getStatusCode().value());
@@ -225,6 +291,11 @@ class PdfApiTest {
     assertFalse(body.contains("stackTrace"));
   }
 
+  /**
+   * 验证「exposesAllBusinessOperationsInSwagger」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void exposesAllBusinessOperationsInSwagger() throws Exception {
     var document = http.getForObject("/v3/api-docs", String.class);
@@ -269,6 +340,9 @@ class PdfApiTest {
     Files.writeString(Path.of("target", "verification", "openapi.json"), document);
   }
 
+  /**
+   * 验证「拒绝Wrong协议和OversizedUpload」场景的行为与断言。
+   */
   @Test
   void rejectsWrongProtocolAndOversizedUpload() {
     var headers = new HttpHeaders();
@@ -283,6 +357,14 @@ class PdfApiTest {
         400, post("/text?password=not-accepted", sample, Map.of()).getStatusCode().value());
     assertEquals(413, post("/text", new byte[51 * 1024 * 1024], Map.of()).getStatusCode().value());
   }
+  /**
+   * 验证「错误Code」场景的行为与断言。
+   *
+   * @param response 当前 HTTP 响应，用于写回结果
+   * @param status 调用方传入的当前状态码或业务状态
+   * @param code 传入的 String 类型参数 code
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private void errorCode(ResponseEntity<byte[]> response, int status, String code) throws Exception {
     assertEquals(status, response.getStatusCode().value());
     var error = mapper.readTree(response.getBody());
@@ -290,6 +372,11 @@ class PdfApiTest {
     assertEquals(code, error.path("code").asText());
   }
 
+  /**
+   * 验证「distinguishesBusiness错误和返回CoreProperties」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void distinguishesBusinessErrorsAndReturnsCoreProperties() throws Exception {
     errorCode(post("/text", sample, Map.of("pages", "9000")), 400, "INVALID_PAGES");
@@ -322,6 +409,11 @@ class PdfApiTest {
     }
   }
 
+  /**
+   * 验证「reportsPartial图片Exports带有Raw文件和Diagnostics」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void reportsPartialImageExportsWithRawFilesAndDiagnostics() throws Exception {
     byte[] bytes;

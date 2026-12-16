@@ -7,7 +7,13 @@ import cn.edu.pdfworkbench.model.*;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
+/**
+ * 覆盖 智能阅读Chunker 的预期行为、边界与失败分支。
+ */
 class AiChunkerTest {
+  /**
+   * 验证「文本块Keep源数据Offsets和Geometry」场景的行为与断言。
+   */
   @Test
   void chunksKeepSourceOffsetsAndGeometry() {
     String text = "第一章 概述\n" + "中文 PDF 阅读与证据定位。".repeat(100);
@@ -35,6 +41,9 @@ class AiChunkerTest {
     assertEquals("识别目录", result.chapters().getFirst().source());
   }
 
+  /**
+   * 验证「为空文本ProducesNoInventedChapters」场景的行为与断言。
+   */
   @Test
   void emptyTextProducesNoInventedChapters() {
     assertTrue(AiChunker.split(new TextResult(List.of()), List.of()).chapters().isEmpty());

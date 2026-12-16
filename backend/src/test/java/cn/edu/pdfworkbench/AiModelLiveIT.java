@@ -16,6 +16,9 @@ class AiModelLiveIT {
   @Autowired AiModelClient models;
   @Autowired AiIntent intents;
 
+  /**
+   * 验证「naturalLanguageSelects阅读Operation和访问范围」场景的行为与断言。
+   */
   @Test
   void naturalLanguageSelectsReadingOperationAndScope() {
     var content =
@@ -39,6 +42,9 @@ class AiModelLiveIT {
     assertEquals("OUTLINE", intents.resolve("只列出文档目录", content, 6, List.of()).mode());
   }
 
+  /**
+   * 验证「chat向量表示和重排UseConfiguredProvider」场景的行为与断言。
+   */
   @Test
   void chatEmbeddingAndRerankUseConfiguredProvider() {
     var vectors = models.embed(List.of("文档说明 Alpha 的数值是 42。", "文档说明 Beta 的数值是 17。"));

@@ -16,12 +16,20 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.*;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
+/**
+ * 覆盖 账户API 的预期行为、边界与失败分支。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Tag("compose")
 class AccountApiTest {
   static final TestServices SERVICES = new TestServices();
 
+  /**
+   * 关闭Services，供相关断言复用。
+   *
+   * @param runtime 传入的 cn.edu.pdfworkbench.tasks.TaskRuntime 类型参数 runtime
+   */
   @org.junit.jupiter.api.AfterAll
   static void closeServices(@org.springframework.beans.factory.annotation.Autowired cn.edu.pdfworkbench.tasks.TaskRuntime runtime) { runtime.stop(); SERVICES.close(); }
 
@@ -35,6 +43,11 @@ class AccountApiTest {
     }
   }
 
+  /**
+   * properties，供相关断言复用。
+   *
+   * @param r 传入的 DynamicPropertyRegistry 类型参数 r
+   */
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry r) {
     SERVICES.register(r);
@@ -48,6 +61,11 @@ class AccountApiTest {
   @org.springframework.beans.factory.annotation.Autowired
   org.springframework.data.redis.core.StringRedisTemplate redis;
 
+  /**
+   * 验证「RedisRateWindow是Shared和Expires」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void redisRateWindowIsSharedAndExpires() throws Exception {
     String prefix = "pdf-workbench:test:rate:" + UUID.randomUUID();
@@ -68,6 +86,11 @@ class AccountApiTest {
     }
   }
 
+  /**
+   * 验证「打开API资源构建」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void openApiResourceBuilds() throws Exception {
     var request = new org.springframework.mock.web.MockHttpServletRequest();
@@ -79,15 +102,37 @@ class AccountApiTest {
   @MockitoBean AiModelClient models;
   final ObjectMapper json = new ObjectMapper();
 
+  /**
+   * 为测试提供 Client 相关的夹具或本地替身。
+   */
   class Client {
     final CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
     final HttpClient http = HttpClient.newBuilder().cookieHandler(cookies).build();
     String csrf;
 
+    /**
+     * send，供相关断言复用。
+     *
+     * @param method 传入的 String 类型参数 method
+     * @param path 本次操作涉及的路径
+     * @param value 要检查、转换或保存的输入值
+     * @return 本次操作得到的 HttpResponse&lt;String&gt;
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     HttpResponse<String> send(String method, String path, Object value) throws Exception {
       return send(method, path, value, null);
     }
 
+    /**
+     * send，供相关断言复用。
+     *
+     * @param method 传入的 String 类型参数 method
+     * @param path 本次操作涉及的路径
+     * @param value 要检查、转换或保存的输入值
+     * @param space 传入的 String 类型参数 space
+     * @return 本次操作得到的 HttpResponse&lt;String&gt;
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     HttpResponse<String> send(String method, String path, Object value, String space) throws Exception {
       var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path));
       if (space != null) request.header("X-Chat-Space", space);
@@ -104,16 +149,34 @@ class AccountApiTest {
           HttpResponse.BodyHandlers.ofString());
     }
 
+    /**
+     * node，供相关断言复用。
+     *
+     * @param r 传入的 HttpResponse&lt;String&gt; 类型参数 r
+     * @return 本次操作得到的 JsonNode
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     JsonNode node(HttpResponse<String> r) throws Exception {
       return json.readTree(r.body());
     }
 
+    /**
+     * 验证「令牌」场景的行为与断言。
+     *
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     void token() throws Exception {
       var r = send("GET", "/api/v1/account/csrf", null);
       assertEquals(200, r.statusCode(), r.body());
       csrf = node(r).get("token").asText();
     }
 
+    /**
+     * 验证「register」场景的行为与断言。
+     *
+     * @param email 本次处理使用的邮箱
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     void register(String email) throws Exception {
       token();
       var r =
@@ -124,6 +187,12 @@ class AccountApiTest {
       assertEquals(201, r.statusCode(), r.body());
     }
 
+    /**
+     * 验证「login」场景的行为与断言。
+     *
+     * @param email 本次处理使用的邮箱
+     * @throws Exception 操作无法完成并将异常交给上层处理
+     */
     void login(String email) throws Exception {
       token();
       var r =
@@ -136,10 +205,20 @@ class AccountApiTest {
     }
   }
 
+  /**
+   * 邮箱，供相关断言复用。
+   *
+   * @return 本次操作得到的 String
+   */
   String email() {
     return UUID.randomUUID() + "@example.com";
   }
 
+  /**
+   * 验证「游客和CsrfBoundaries」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void guestAndCsrfBoundaries() throws Exception {
     var c = new Client();
@@ -164,6 +243,11 @@ class AccountApiTest {
     assertEquals(200, c.send("GET", "/v3/api-docs", null).statusCode());
   }
 
+  /**
+   * 验证「lifecycle和Old会话」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void lifecycleAndOldSessions() throws Exception {
     var a = new Client();
@@ -216,6 +300,11 @@ class AccountApiTest {
         a.node(a.send("GET", "/api/v1/account/session", null)).get("authenticated").asBoolean());
   }
 
+  /**
+   * 验证「validation和尝试限额」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void validationAndAttemptLimit() throws Exception {
     var c = new Client();
@@ -259,6 +348,12 @@ class AccountApiTest {
             .statusCode());
   }
 
+  /**
+   * PDF，供相关断言复用。
+   *
+   * @return 本次操作得到的 byte[]
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   byte[] pdf() throws Exception {
     try (var doc = new org.apache.pdfbox.pdmodel.PDDocument();
         var out = new java.io.ByteArrayOutputStream()) {
@@ -279,6 +374,13 @@ class AccountApiTest {
     }
   }
 
+  /**
+   * 验证「upload」场景的行为与断言。
+   *
+   * @param c 传入的 Client 类型参数 c
+   * @return 本次操作得到的 String
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   String upload(Client c) throws Exception {
     if (c.csrf == null) c.token();
     var out = new java.io.ByteArrayOutputStream();
@@ -304,12 +406,25 @@ class AccountApiTest {
     return c.node(response).get("id").asText();
   }
 
+  /**
+   * 验证「对话」场景的行为与断言。
+   *
+   * @param c 传入的 Client 类型参数 c
+   * @param document 待处理的文档或文档标识
+   * @return 本次操作得到的 String
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   String conversation(Client c, String document) throws Exception {
     var r = c.send("POST", "/api/v1/pdf/ai/conversations", Map.of("documentId", document));
     assertEquals(200, r.statusCode(), r.body());
     return c.node(r).get("id").asText();
   }
 
+  /**
+   * 验证「independentGuestsCannotReadModify或ClaimEachOthers工作区」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void independentGuestsCannotReadModifyOrClaimEachOthersWorkspace() throws Exception {
     var a = new Client();
@@ -354,6 +469,11 @@ class AccountApiTest {
     assertEquals(409, a.send("GET", "/api/v1/pdf/ai/status", null, spaceA).statusCode());
   }
 
+  /**
+   * 验证「账户Chat历史消息和BackgroundRunsAreIsolated」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void accountChatHistoryAndBackgroundRunsAreIsolated() throws Exception {
     when(models.embed(anyList()))
@@ -481,6 +601,11 @@ class AccountApiTest {
         b.node(b.send("GET", "/api/v1/pdf/ai/conversations/" + bChat + "/messages", null)).size());
   }
 
+  /**
+   * 验证「已存在StreamsClose遇到Logout和账户Switch」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   @org.junit.jupiter.api.Timeout(40)
   void existingStreamsCloseOnLogoutAndAccountSwitch() throws Exception {

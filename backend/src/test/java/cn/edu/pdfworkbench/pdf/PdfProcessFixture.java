@@ -6,7 +6,16 @@ import java.util.ArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 
+/**
+ * 为测试提供 PDF进程测试夹具 相关的夹具或本地替身。
+ */
 public final class PdfProcessFixture {
+  /**
+   * main，供相关断言复用。
+   *
+   * @param arguments 传入的 String[] 类型参数 arguments
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   public static void main(String[] arguments) throws Exception {
     Files.writeString(Path.of("child.pid"), Long.toString(ProcessHandle.current().pid()));
     switch (arguments[0]) {

@@ -32,6 +32,9 @@ import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
 public final class PdfSignatureUtils {
   private static final long MAX_BYTES = 200L * 1024 * 1024;
 
+  /**
+   * 构造 PdfSignatureUtils，使用类中定义的默认初始状态。
+   */
   private PdfSignatureUtils() {}
 
   /** 以增量修订追加 RSA/SHA-256 签名，源文件保持不变。 */
@@ -106,6 +109,7 @@ public final class PdfSignatureUtils {
         throw new PdfProcessingException("PDF_UNSUPPORTED", "移除签名需要未加密的文档副本");
       int count = document.getSignatureDictionaries().size();
       var form = document.getDocumentCatalog().getAcroForm(null);
+      // 签名既挂在表单树上，也可能出现在页面批注。按底层对象关联两处，避免删除无关批注。
       Set<COSDictionary> widgets = Collections.newSetFromMap(new IdentityHashMap<>());
       if (form != null) {
         if (form.hasXFA()) throw new PdfProcessingException("PDF_UNSUPPORTED", "不支持修改 XFA 签名表单");
@@ -131,6 +135,15 @@ public final class PdfSignatureUtils {
     }
   }
 
+  /**
+   * 递归保留非签名表单字段，并收集待从页面批注清理的签名字典。
+   *
+   * @param fields 参与本次处理的fields集合
+   * @param widgets 参与本次处理的widgets集合
+   * @param depth 传入的 int 类型参数 depth
+   * @return 按当前筛选或转换规则得到的 List&lt;PDField&gt;
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   private static List<PDField> withoutSignatures(
       List<PDField> fields, Set<COSDictionary> widgets, int depth) throws IOException {
     if (depth > 64) throw new PdfProcessingException("PDF_STRUCTURE_INVALID", "表单层级超限");
@@ -148,6 +161,12 @@ public final class PdfSignatureUtils {
     return retained;
   }
 
+  /**
+   * rejectLocked文档。
+   *
+   * @param document 待处理的文档或文档标识
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   private static void rejectLockedDocument(PDDocument document) throws IOException {
     var form = document.getDocumentCatalog().getAcroForm(null);
     if (form != null) {

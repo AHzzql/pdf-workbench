@@ -24,12 +24,20 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.util.LinkedMultiValueMap;
 
+/**
+ * 覆盖 智能阅读API 的预期行为、边界与失败分支。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @org.springframework.test.annotation.DirtiesContext(classMode = org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 @Tag("compose")
 class AiApiTest {
   static final TestServices SERVICES = new TestServices();
 
+  /**
+   * 关闭Services，供相关断言复用。
+   *
+   * @param runtime 传入的 cn.edu.pdfworkbench.tasks.TaskRuntime 类型参数 runtime
+   */
   @org.junit.jupiter.api.AfterAll
   static void closeServices(@Autowired cn.edu.pdfworkbench.tasks.TaskRuntime runtime) { runtime.stop(); SERVICES.close(); }
 
@@ -43,6 +51,11 @@ class AiApiTest {
     }
   }
 
+  /**
+   * 配置，供相关断言复用。
+   *
+   * @param r 传入的 DynamicPropertyRegistry 类型参数 r
+   */
   @DynamicPropertySource
   static void config(DynamicPropertyRegistry r) {
     SERVICES.register(r);
@@ -63,6 +76,11 @@ class AiApiTest {
 
   AiRepository.Scope workspace;
 
+  /**
+   * models，供相关断言复用。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @BeforeEach
   void models() throws Exception {
     var cookies = new java.net.CookieManager(null, java.net.CookiePolicy.ACCEPT_ALL);
@@ -112,6 +130,13 @@ class AiApiTest {
         .stream(anyString(), anyString(), any());
   }
 
+  /**
+   * PDF，供相关断言复用。
+   *
+   * @param content 解析、检索或存储所用的文档内容
+   * @return 本次操作得到的 byte[]
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   byte[] pdf(String content) throws Exception {
     try (var pdf = new PDDocument();
         var out = new ByteArrayOutputStream()) {
@@ -129,11 +154,22 @@ class AiApiTest {
     }
   }
 
+  /**
+   * 验证「upload」场景的行为与断言。
+   *
+   * @param pdf 输入 PDF 文档或其字节内容
+   * @return 本次操作得到的 Document
+   */
   Document upload(byte[] pdf) {
     var body = new LinkedMultiValueMap<String, Object>();
     body.add(
         "file",
         new ByteArrayResource(pdf) {
+          /**
+           * 读取Filename，供相关断言复用。
+           *
+           * @return 本次操作得到的 String
+           */
           @Override
           public String getFilename() {
             return "reading.pdf";
@@ -144,11 +180,25 @@ class AiApiTest {
     return response.getBody();
   }
 
+  /**
+   * 对话，供相关断言复用。
+   *
+   * @param d 传入的 Document 类型参数 d
+   * @return 本次操作得到的 Conversation
+   */
   Conversation conversation(Document d) {
     return http.postForObject(
         base + "/conversations", new CreateConversation(d.id()), Conversation.class);
   }
 
+  /**
+   * 验证「ask」场景的行为与断言。
+   *
+   * @param c 传入的 Conversation 类型参数 c
+   * @param mode 本次操作模式
+   * @param pages 待处理页面的选择范围
+   * @return 本次操作得到的 Message
+   */
   Message ask(Conversation c, String mode, String pages) {
     var response =
         http.postForEntity(
@@ -159,6 +209,13 @@ class AiApiTest {
     return response.getBody();
   }
 
+  /**
+   * await，供相关断言复用。
+   *
+   * @param id 当前资源的唯一标识
+   * @return 本次操作得到的 Message
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   Message await(String id) throws Exception {
     long deadline = System.currentTimeMillis() + 20000;
     Message m;
@@ -171,6 +228,11 @@ class AiApiTest {
     return m;
   }
 
+  /**
+   * 验证「welcome是Assistant仅和CannotBeDuplicated」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void welcomeIsAssistantOnlyAndCannotBeDuplicated() throws Exception {
     var c = conversation(upload(pdf("Alpha is 42.")));
@@ -195,6 +257,11 @@ class AiApiTest {
             .getStatusCode());
   }
 
+  /**
+   * 验证「automatic摘要使用FullEvidence不依赖搜索」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void automaticSummaryUsesFullEvidenceWithoutSearch() throws Exception {
     when(models.complete(anyString(), anyString()))
@@ -210,6 +277,11 @@ class AiApiTest {
     assertEquals("详细总结全文", repository.messages(c.id()).getFirst().text());
   }
 
+  /**
+   * 验证「无效Automatic访问范围Clarifies不依赖回答代次」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void invalidAutomaticScopeClarifiesWithoutAnswerGeneration() throws Exception {
     when(models.complete(anyString(), anyString()))
@@ -227,6 +299,11 @@ class AiApiTest {
     verify(models, never()).rerank(anyString(), anyList());
   }
 
+  /**
+   * 验证「auto拒绝为空Question和HiddenExplicit访问范围」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void autoRejectsEmptyQuestionAndHiddenExplicitScope() throws Exception {
     var c = conversation(upload(pdf("Alpha is 42.")));
@@ -242,6 +319,11 @@ class AiApiTest {
     assertTrue(repository.messages(c.id()).isEmpty());
   }
 
+  /**
+   * 验证「completeFlow使用Real索引和Validated引用」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void completeFlowUsesRealIndexAndValidatedCitation() throws Exception {
     byte[] source=pdf("Alpha is 42.");
@@ -263,6 +345,11 @@ class AiApiTest {
         http.getForObject(base + "/documents/" + d.id() + "/file", byte[].class));
   }
 
+  /**
+   * 验证「过期任务历史消息保留消息Idempotency和服务端事件流Snapshot」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void expiredTaskHistoryPreservesMessagesIdempotencyAndSseSnapshot()throws Exception {
     var c=conversation(upload(pdf("Alpha is 42.")));
     var request=new Ask(UUID.randomUUID().toString(),"ASK","What is Alpha?",null,null);
@@ -282,6 +369,11 @@ class AiApiTest {
     verify(models,times(1)).stream(anyString(),anyString(),any());
   }
 
+  /**
+   * 验证「重复项ImportReuses文档But不Different内容」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void duplicateImportReusesDocumentButNotDifferentContent() throws Exception {
     byte[] source = pdf("Duplicate sample Alpha");
@@ -292,6 +384,11 @@ class AiApiTest {
     assertNotEquals(a.id(), c.id());
   }
 
+  /**
+   * 验证「head和GetDownloadsLeaveNoPersistentLocalCopy」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void headAndGetDownloadsLeaveNoPersistentLocalCopy() throws Exception {
     byte[] source=pdf("download cleanup"); var document=upload(source);
     var head=http.headForHeaders(base+"/documents/"+document.id()+"/file");
@@ -306,6 +403,11 @@ class AiApiTest {
     try (var paths=Files.list(repository.root())) { assertTrue(paths.findAny().isEmpty()); }
   }
 
+  /**
+   * 验证「历史消息Rename和DeletionCleanAssociated文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void historyRenameAndDeletionCleanAssociatedFiles() throws Exception {
     var d = upload(pdf("Delete sample"));
@@ -341,6 +443,11 @@ class AiApiTest {
             .getStatusCode());
   }
 
+  /**
+   * 验证「shared文档SurvivesDeletingOne对话」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void sharedDocumentSurvivesDeletingOneConversation() throws Exception {
     var d = upload(pdf("Shared sample"));
@@ -360,6 +467,11 @@ class AiApiTest {
             .getStatusCode());
   }
 
+  /**
+   * 验证「stopped代次Can重试不依赖DuplicatingQuestion」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void stoppedGenerationCanRetryWithoutDuplicatingQuestion() throws Exception {
     slow.set(true);
@@ -386,6 +498,11 @@ class AiApiTest {
         1, repository.messages(c.id()).stream().filter(v -> v.role().equals("user")).count());
   }
 
+  /**
+   * 验证「repeated请求是Idempotent和ConflictsAreRejected」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void repeatedRequestIsIdempotentAndConflictsAreRejected() throws Exception {
     var c = conversation(upload(pdf("Idempotent Alpha")));
@@ -403,6 +520,11 @@ class AiApiTest {
             .getStatusCode());
   }
 
+  /**
+   * 验证「bad访问范围和Hostile请求来源AreRejected」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void badScopeAndHostileOriginAreRejected() throws Exception {
     var c = conversation(upload(pdf("Scopes Alpha")));
@@ -424,12 +546,22 @@ class AiApiTest {
         http.getForEntity(base + "/status?key=not-a-secret", String.class).getStatusCode());
   }
 
+  /**
+   * 验证「blankPDF和格式有误正文AreRejected」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void blankPdfAndMalformedBodyAreRejected() throws Exception {
     var body = new LinkedMultiValueMap<String, Object>();
     body.add(
         "file",
         new ByteArrayResource(pdf(" ")) {
+          /**
+           * 读取Filename，供相关断言复用。
+           *
+           * @return 本次操作得到的 String
+           */
           @Override
           public String getFilename() {
             return "empty.pdf";
@@ -446,6 +578,11 @@ class AiApiTest {
             .getStatusCode());
   }
 
+  /**
+   * 验证「provider失败是Saved和Retryable」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void providerFailureIsSavedAndRetryable() throws Exception {
     doThrow(new cn.edu.pdfworkbench.exception.ApiException(502, "AI_PROVIDER_ERROR", "模型调用失败"))
@@ -457,6 +594,11 @@ class AiApiTest {
     assertFalse(m.error().contains("sk-"));
   }
 
+  /**
+   * 验证「swaggerIncludesJSON和StreamingContracts」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void swaggerIncludesJsonAndStreamingContracts() throws Exception {
     String spec = http.getForObject("/v3/api-docs", String.class);
@@ -493,6 +635,11 @@ class AiApiTest {
             .has("code"));
   }
 
+  /**
+   * 验证「已加密Import要求密码和ExtractionPermission」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void encryptedImportRequiresPasswordAndExtractionPermission() throws Exception {
     byte[] encrypted;
@@ -512,6 +659,11 @@ class AiApiTest {
     body.add(
         "file",
         new ByteArrayResource(encrypted) {
+          /**
+           * 读取Filename，供相关断言复用。
+           *
+           * @return 本次操作得到的 String
+           */
           @Override
           public String getFilename() {
             return "encrypted.pdf";
@@ -537,6 +689,11 @@ class AiApiTest {
         http.postForEntity(base + "/documents", body, String.class).getStatusCode());
   }
 
+  /**
+   * 验证「为空输出是失败InsteadOfCompleted」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void emptyOutputIsFailureInsteadOfCompleted() throws Exception {
     doNothing().when(models).stream(anyString(), anyString(), any());
@@ -544,6 +701,11 @@ class AiApiTest {
     assertEquals("FAILED", await(ask(c, "BRIEF", null).id()).status());
   }
 
+  /**
+   * 验证「null模式和Unscoped章节AreBad请求」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void nullModeAndUnscopedChapterAreBadRequests() throws Exception {
     var c = conversation(upload(pdf("Invalid request")));
@@ -557,6 +719,11 @@ class AiApiTest {
     }
   }
 
+  /**
+   * 验证「请求IdsCannotOverwriteAnother对话」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void requestIdsCannotOverwriteAnotherConversation() throws Exception {
     var d = upload(pdf("Request collision"));
@@ -571,6 +738,11 @@ class AiApiTest {
     assertEquals(a.id(), repository.message(first.id()).conversationId());
   }
 
+  /**
+   * 验证「并发RunsAre有上限的和CancellationReleasesCapacity」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @RepeatedTest(3)
   void concurrentRunsAreBoundedAndCancellationReleasesCapacity() throws Exception {
     slow.set(true);
@@ -597,6 +769,11 @@ class AiApiTest {
             .status());
   }
 
+  /**
+   * 验证「cancellingProviderCalls确实不停止Shared队列Consumers」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void cancellingProviderCallsDoesNotStopSharedQueueConsumers() throws Exception {
     var c=conversation(upload(pdf("Cancellation Alpha")));
@@ -616,8 +793,19 @@ class AiApiTest {
     } finally {connection.destroy();}
   }
 
+  /**
+   * snapshot文本，供相关断言复用。
+   *
+   * @param id 当前资源的唯一标识
+   * @return 本次操作得到的 String
+   */
   private String snapshotText(String id) { return http.getForObject(base+"/runs/"+id,Message.class).text(); }
 
+  /**
+   * 验证「deletionTombstoneBlocksDownloadsChapters和New对话」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void deletionTombstoneBlocksDownloadsChaptersAndNewConversations() throws Exception {
     var d = upload(pdf("tombstone source"));
@@ -629,6 +817,12 @@ class AiApiTest {
     awaitDeleted(d.id());
   }
 
+  /**
+   * 验证「awaitDeleted」场景的行为与断言。
+   *
+   * @param id 当前资源的唯一标识
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private void awaitDeleted(String id) throws Exception {
     long deadline=System.nanoTime()+java.time.Duration.ofSeconds(10).toNanos();
     while (System.nanoTime()<deadline) {
@@ -643,6 +837,9 @@ class AiApiTest {
     fail("Background cleanup did not finish");
   }
 
+  /**
+   * 停止Remaining，供相关断言复用。
+   */
   @AfterEach
   void stopRemaining() {
     try {

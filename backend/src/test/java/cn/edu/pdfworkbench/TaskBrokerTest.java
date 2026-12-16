@@ -9,6 +9,9 @@ import org.springframework.amqp.core.*;
 import org.springframework.amqp.rabbit.core.*;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 
+/**
+ * 覆盖 任务消息代理 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class TaskBrokerTest {
   TestServices database;
@@ -16,6 +19,9 @@ class TaskBrokerTest {
   TaskStore store; TaskBroker broker; RabbitAdmin admin; TaskSettings settings;
   final ObjectMapper json=new ObjectMapper();
 
+  /**
+   * setup，供相关断言复用。
+   */
   @BeforeEach void setup() {
     database=new TestServices();
     settings=new TaskSettings(database.taskNamespace(),"web",30,2,3,900);
@@ -30,12 +36,25 @@ class TaskBrokerTest {
     broker=context.getBean(TaskBroker.class); admin=context.getBean(RabbitAdmin.class); broker.initialize();
     database.jdbc().execute("CREATE TABLE task_effect(id UUID PRIMARY KEY, value INTEGER NOT NULL)");
   }
+  /**
+   * close，供相关断言复用。
+   */
   @AfterEach void close() { if(context!=null)context.close(); if(database!=null)database.close(); }
+  /**
+   * 任务，供相关断言复用。
+   *
+   * @return 本次操作得到的 TaskStore.Task
+   */
   TaskStore.Task task() {
     String document=UUID.randomUUID().toString();
     return store.enqueue(UUID.randomUUID().toString(),TaskStore.Kind.INDEX,document,document,null);
   }
 
+  /**
+   * 验证「lost发布Confirmation和消费者DisconnectDo不重复项CommittedEffects」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void lostPublishConfirmationAndConsumerDisconnectDoNotDuplicateCommittedEffects() throws Exception {
     var task=task(); var event=store.nextEvent(); broker.publish(event);
     var connection=context.getBean(org.springframework.amqp.rabbit.connection.ConnectionFactory.class).createConnection();
@@ -63,6 +82,11 @@ class TaskBrokerTest {
     channel.close(); connection.close();
   }
 
+  /**
+   * 验证「mandatoryReturnLeaves发件箱待处理Until消息路由是Restored」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void mandatoryReturnLeavesOutboxPendingUntilRouteIsRestored() throws Exception {
     var task=task(); var event=store.nextEvent();
     admin.removeBinding(new Binding(settings.queue("index"),Binding.DestinationType.QUEUE,settings.namespace(),"index",null));
@@ -75,6 +99,11 @@ class TaskBrokerTest {
     assertEquals(1,admin.getQueueInfo(settings.queue("index")).getMessageCount());
   }
 
+  /**
+   * 验证「permanent失败HasAConfirmed死信信件之后ItsDatabaseTransition」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void permanentFailureHasAConfirmedDeadLetterAfterItsDatabaseTransition() throws Exception {
     var task=task();var original=store.nextEvent();broker.publish(original);store.published(original);
     var connection=context.getBean(org.springframework.amqp.rabbit.connection.ConnectionFactory.class).createConnection();
@@ -91,6 +120,11 @@ class TaskBrokerTest {
     } finally {channel.close();connection.close();}
   }
 
+  /**
+   * 验证「quorumCapacity拒绝发布不依赖LosingTheBusiness任务」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void quorumCapacityRejectsPublishWithoutLosingTheBusinessTask() throws Exception {
     var task=task(); var event=store.nextEvent(); boolean rejected=false;
     for(int i=0;i<8;i++) {
@@ -107,6 +141,11 @@ class TaskBrokerTest {
     assertEquals(1,admin.getQueueInfo(settings.queue("index")).getMessageCount());
   }
 
+  /**
+   * 验证「死信消息SurviveExplicit返回和LostAckThen工作进程ArchivesOnce」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void deadLettersSurviveExplicitReturnsAndLostAckThenWorkerArchivesOnce() throws Exception {
     String taskId=UUID.randomUUID().toString();
     broker.publish(new TaskStore.Event(200,taskId,1,"dead",UUID.randomUUID().toString(),1));

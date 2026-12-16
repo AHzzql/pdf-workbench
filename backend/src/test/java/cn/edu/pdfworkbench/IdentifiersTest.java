@@ -7,7 +7,13 @@ import cn.edu.pdfworkbench.tasks.TaskRuntime;
 import java.util.Arrays;
 import org.junit.jupiter.api.Test;
 
+/**
+ * 覆盖 Identifiers 的预期行为、边界与失败分支。
+ */
 class IdentifiersTest {
+  /**
+   * 验证「接受仅CanonicalLowercase唯一标识Strings」场景的行为与断言。
+   */
   @Test void acceptsOnlyCanonicalLowercaseUuidStrings() {
     assertTrue(Identifiers.isUuid("01234567-89ab-cdef-0123-456789abcdef"));
     for(String value:new String[]{null,"","1-1-1-1-1","01234567-89AB-cdef-0123-456789abcdef",
@@ -19,6 +25,9 @@ class IdentifiersTest {
     assertDoesNotThrow(()->Identifiers.requireUuid("00000000-0000-0000-0000-000000000000"));
   }
 
+  /**
+   * 验证「任务Transport确实不RequireBusinessRepositoryInItsConstructor」场景的行为与断言。
+   */
   @Test void taskTransportDoesNotRequireBusinessRepositoryInItsConstructor() {
     assertTrue(Arrays.stream(TaskRuntime.class.getConstructors())
         .flatMap(c->Arrays.stream(c.getParameterTypes()))

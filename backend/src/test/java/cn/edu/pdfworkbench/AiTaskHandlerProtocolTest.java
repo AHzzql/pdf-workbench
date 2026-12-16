@@ -13,9 +13,17 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 智能阅读任务Handler协议 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class AiTaskHandlerProtocolTest {
   @TempDir Path directory;
+  /**
+   * 验证「reactiveProviderCheckpointsRemainInThePersisted任务工作区」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void reactiveProviderCheckpointsRemainInThePersistedTasksWorkspace() throws Exception {
     var server=TaskNativeFixture.startModel(0);
     try(var database=new TestServices(); var objects=new cn.edu.pdfworkbench.storage.S3ObjectStore(database.objectSettings())) {
@@ -58,6 +66,11 @@ class AiTaskHandlerProtocolTest {
     } finally {server.stop(0);}
   }
 
+  /**
+   * 验证「failingExecutionRestoresAbsent和已存在CallerScopes」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void failingExecutionRestoresAbsentAndExistingCallerScopes() throws Exception {
     try(var database=new TestServices()) {
       var settings=new AiSettings(directory.toString(),"","http://127.0.0.1:9","http://127.0.0.1:9","chat","embed","rank");

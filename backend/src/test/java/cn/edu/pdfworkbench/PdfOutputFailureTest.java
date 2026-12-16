@@ -19,9 +19,17 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+/**
+ * 覆盖 PDF输出失败 的预期行为、边界与失败分支。
+ */
 class PdfOutputFailureTest {
   @TempDir Path directory;
 
+  /**
+   * 验证「缺少输出Parent是不ReportedAs无效PDF」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void missingOutputParentIsNotReportedAsInvalidPdf() throws Exception {
     Path input = directory.resolve("input.pdf"), output = directory.resolve("missing/output.pdf");
@@ -39,6 +47,11 @@ class PdfOutputFailureTest {
     assertFalse(Files.exists(output));
   }
 
+  /**
+   * 验证「存储失败返回500不依赖LocalPaths」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void storageFailureReturns500WithoutLocalPaths() throws Exception {
     Path missing = directory.resolve("missing");

@@ -16,22 +16,50 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import software.amazon.awssdk.core.sync.RequestBody;
 
+/**
+ * 覆盖 S3对象Store 的预期行为、边界与失败分支。
+ */
 class S3ObjectStoreTest {
   @TempDir Path directory;
 
+  /**
+   * local，供相关断言复用。
+   *
+   * @return 本次操作得到的 S3Settings
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private S3Settings local() throws Exception {
     return S3Settings.environment(ComposeTestSettings.environment());
   }
 
+  /**
+   * 键，供相关断言复用。
+   *
+   * @param kind 传入的 S3ObjectStore.Kind 类型参数 kind
+   * @return 本次操作得到的 S3ObjectStore.Key
+   */
   private S3ObjectStore.Key key(S3ObjectStore.Kind kind) {
     return new S3ObjectStore.Key(UUID.randomUUID().toString(), UUID.randomUUID().toString(), UUID.randomUUID().toString(), kind);
   }
 
+  /**
+   * ref，供相关断言复用。
+   *
+   * @param kind 传入的 S3ObjectStore.Kind 类型参数 kind
+   * @param bytes 实际输入的原始字节
+   * @return 本次操作得到的 S3ObjectStore.ObjectRef
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private S3ObjectStore.ObjectRef ref(S3ObjectStore.Kind kind, byte[] bytes) throws Exception {
     return new S3ObjectStore.ObjectRef(key(kind), bytes.length,
         HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)));
   }
 
+  /**
+   * 验证「privateDeployment和IndependentClients」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void privateDeploymentAndIndependentClients() throws Exception {
     var settings = local();
@@ -40,6 +68,11 @@ class S3ObjectStoreTest {
     finally { ObjectStoreProbe.delete(settings, directory); }
   }
 
+  /**
+   * 验证「PDFTransfer使用IndependentLocalDirectories」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void pdfTransferUsesIndependentLocalDirectories() throws Exception {
     var source = directory.resolve("source.pdf");
@@ -55,6 +88,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「digest和长度CorruptionRemove仅PartialDownloads」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void digestAndLengthCorruptionRemoveOnlyPartialDownloads() throws Exception {
     var source = directory.resolve("source.json");
@@ -77,6 +115,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「存储拒绝不正确Upload校验和」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void storageRejectsIncorrectUploadChecksum() throws Exception {
     var source = directory.resolve("source.json");
@@ -90,6 +133,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「conditional并发Writes发布ExactlyOne内容」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void conditionalConcurrentWritesPublishExactlyOneContent() throws Exception {
     var a = Files.writeString(directory.resolve("a"), "first-writer");
@@ -113,12 +161,27 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 并发Put，供相关断言复用。
+   *
+   * @param store 传入的 S3ObjectStore 类型参数 store
+   * @param ref 传入的 S3ObjectStore.ObjectRef 类型参数 ref
+   * @param source 本次处理的源数据或路径
+   * @param barrier 传入的 CyclicBarrier 类型参数 barrier
+   * @return 换算后的数值或位置；具体单位与参数保持一致
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private int concurrentPut(S3ObjectStore store, S3ObjectStore.ObjectRef ref, Path source, CyclicBarrier barrier) throws Exception {
     barrier.await(5, TimeUnit.SECONDS);
     try { store.put(ref, source); return 1; }
     catch (ApiException e) { if (e.status() == 409) return 0; throw e; }
   }
 
+  /**
+   * 验证「full大小PDFSurvivesFragmented存储」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void fullSizePdfSurvivesFragmentedStorage() throws Exception {
     var source = directory.resolve("full-size.pdf");
@@ -134,6 +197,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「equal长度RemoteReplacement是不Trusted」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void equalLengthRemoteReplacementIsNotTrusted() throws Exception {
     var source = directory.resolve("source.json");
@@ -149,6 +217,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「对象Kinds和ManifestsRejectUnbounded输入」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void objectKindsAndManifestsRejectUnboundedInput() throws Exception {
     try (var store = offlineStore()) {
       var empty = Files.createFile(directory.resolve("empty"));
@@ -163,6 +236,9 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「identitiesCannotBecomePaths」场景的行为与断言。
+   */
   @Test void identitiesCannotBecomePaths() {
     String id = UUID.randomUUID().toString();
     for (String invalid : Arrays.asList(null, "../../outside", "a/b", "1-1-1-1-1", id + "/", id.toUpperCase(Locale.ROOT))) {
@@ -172,6 +248,9 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「配置RequirePrivateTransport和Redact凭据」场景的行为与断言。
+   */
   @Test void settingsRequirePrivateTransportAndRedactCredentials() {
     for (String endpoint : List.of("file:///data", "http://external.example", "https://user:secret@example.com", "https://example.com/path", "https://example.com?q=x", "https://example.com/#fragment"))
       assertThrows(IllegalArgumentException.class, () -> new S3Settings(endpoint, "us-east-1", "pdf-workbench-private", "key", "secret"));
@@ -183,11 +262,19 @@ class S3ObjectStoreTest {
     assertFalse(settings.toString().contains("private-secret"));
   }
 
+  /**
+   * 验证「sdkDependency确实不ReplaceSpringHTTPTransport」场景的行为与断言。
+   */
   @Test void sdkDependencyDoesNotReplaceSpringHttpTransport() {
     var factory = new org.springframework.boot.web.client.RestTemplateBuilder().build().getRequestFactory();
     assertEquals("org.springframework.http.client.JdkClientHttpRequestFactory", factory.getClass().getName());
   }
 
+  /**
+   * 验证「缺少对象Are不LocalFallbacks」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Tag("compose")
   @Test void missingObjectsAreNotLocalFallbacks() throws Exception {
     var ref = ref(S3ObjectStore.Kind.CONTENT, "missing".getBytes(StandardCharsets.UTF_8));
@@ -199,6 +286,11 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 验证「service错误Are有上限的和Do不ExposeResponses」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void serviceErrorsAreBoundedAndDoNotExposeResponses() throws Exception {
     var count = new AtomicInteger();
     var server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -217,6 +309,11 @@ class S3ObjectStoreTest {
     } finally { server.stop(0); }
   }
 
+  /**
+   * 验证「oversized响应是Aborted和LeavesNo文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void oversizedResponseIsAbortedAndLeavesNoFile() throws Exception {
     var server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -231,6 +328,11 @@ class S3ObjectStoreTest {
     } finally { server.stop(0); }
   }
 
+  /**
+   * 验证「redirectsDo不ReceiveSigned请求」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void redirectsDoNotReceiveSignedRequests() throws Exception {
     var primary = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     var redirected = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
@@ -247,6 +349,11 @@ class S3ObjectStoreTest {
     } finally { primary.stop(0); redirected.stop(0); }
   }
 
+  /**
+   * 验证「响应Read超时ReleasesTransfer和RemovesPartial文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void responseReadTimeoutReleasesTransferAndRemovesPartialFile() throws Exception {
     var server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     var executor = Executors.newVirtualThreadPerTaskExecutor();
@@ -269,6 +376,11 @@ class S3ObjectStoreTest {
     } finally { server.stop(0); executor.shutdownNow(); }
   }
 
+  /**
+   * 验证「truncated响应RemovesPartial文件」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void truncatedResponseRemovesPartialFile() throws Exception {
     var server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     server.createContext("/", exchange -> {
@@ -284,6 +396,11 @@ class S3ObjectStoreTest {
     } finally { server.stop(0); }
   }
 
+  /**
+   * 验证「inFlightTransfersAre有上限的和Capacity是Released」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void inFlightTransfersAreBoundedAndCapacityIsReleased() throws Exception {
     var server = HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
     var entered = new CountDownLatch(4);
@@ -315,10 +432,20 @@ class S3ObjectStoreTest {
     } finally { release.countDown(); server.stop(0); executor.shutdownNow(); }
   }
 
+  /**
+   * offlineStore，供相关断言复用。
+   *
+   * @return 本次操作得到的 S3ObjectStore
+   */
   private S3ObjectStore offlineStore() {
     return new S3ObjectStore(new S3Settings("http://127.0.0.1:9", "us-east-1", "pdf-workbench-private", "unused", "unused"));
   }
 
+  /**
+   * 验证「interruptedOperationsDo不启动Transfers」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void interruptedOperationsDoNotStartTransfers() throws Exception {
     var source = Files.writeString(directory.resolve("source"), "test");
     try (var store = offlineStore()) {
@@ -332,6 +459,12 @@ class S3ObjectStoreTest {
     }
   }
 
+  /**
+   * 测试夹具，供相关断言复用。
+   *
+   * @param server 传入的 HttpServer 类型参数 server
+   * @return 本次操作得到的 S3ObjectStore
+   */
   private S3ObjectStore fixture(HttpServer server) {
     return new S3ObjectStore(new S3Settings("http://127.0.0.1:" + server.getAddress().getPort(), "us-east-1", "pdf-workbench-private", "fixture", "fixture"));
   }

@@ -30,9 +30,20 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+/**
+ * 覆盖 PDF页面Tools 的预期行为、边界与失败分支。
+ */
 class PdfPageToolsTest {
   @TempDir Path dir;
 
+  /**
+   * PDF，供相关断言复用。
+   *
+   * @param name 传入的 String 类型参数 name
+   * @param labels 传入的 String[] 类型参数 labels
+   * @return 本次操作得到的 Path
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   Path pdf(String name, String... labels) throws Exception {
     Path path = dir.resolve(name);
     try (var document = new PDDocument()) {
@@ -48,6 +59,13 @@ class PdfPageToolsTest {
     return path;
   }
 
+  /**
+   * labels，供相关断言复用。
+   *
+   * @param bytes 实际输入的原始字节
+   * @return 按当前筛选或转换规则得到的 List&lt;String&gt;
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   List<String> labels(byte[] bytes) throws Exception {
     try (var doc = Loader.loadPDF(bytes)) {
       var stripper = new PDFTextStripper();
@@ -60,6 +78,13 @@ class PdfPageToolsTest {
     }
   }
 
+  /**
+   * unzip，供相关断言复用。
+   *
+   * @param bytes 实际输入的原始字节
+   * @return 按当前筛选或转换规则得到的 Map&lt;String, byte[]&gt;
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
   Map<String, byte[]> unzip(byte[] bytes) throws IOException {
     Map<String, byte[]> entries = new LinkedHashMap<>();
     try (var in = new ZipInputStream(new ByteArrayInputStream(bytes))) {
@@ -69,6 +94,11 @@ class PdfPageToolsTest {
     return entries;
   }
 
+  /**
+   * 验证「roundTripsNote遇到Chosen页面不依赖Changing源数据」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void roundTripsNoteOnChosenPageWithoutChangingSource() throws Exception {
     Path input = pdf("source.pdf", "One", "Two");
     Path output = dir.resolve("annotated.pdf");
@@ -82,6 +112,11 @@ class PdfPageToolsTest {
     assertTrue(PdfInfoUtils.read(input,null).annotations().isEmpty());
   }
 
+  /**
+   * 验证「splitsAtMultipleBoundaries和Organizes不依赖Losing文本或旋转角度」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void splitsAtMultipleBoundariesAndOrganizesWithoutLosingTextOrRotation() throws Exception {
     try (var doc = Loader.loadPDF(pdf("source.pdf", "A","B","C","D").toFile())) {
       var out = new ByteArrayOutputStream();
@@ -103,6 +138,11 @@ class PdfPageToolsTest {
     }
   }
 
+  /**
+   * 验证「roundTripsMixed图片Formats和RendersCroppedRotated页码集合」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void roundTripsMixedImageFormatsAndRendersCroppedRotatedPages() throws Exception {
     var paths = new ArrayList<Path>();
     for (String format : List.of("png","jpg")) {
@@ -135,6 +175,11 @@ class PdfPageToolsTest {
     }
   }
 
+  /**
+   * 验证「拒绝Protected和FormRewrites和OversizeRenders」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void rejectsProtectedAndFormRewritesAndOversizeRenders() throws Exception {
     var out = new ByteArrayOutputStream();
     try (var doc = Loader.loadPDF(pdf("form.pdf","One").toFile())) {
@@ -158,6 +203,11 @@ class PdfPageToolsTest {
     }
   }
 
+  /**
+   * 验证「largePhotoFitsAnA4Sized页面和CanBeRenderedBack」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void largePhotoFitsAnA4SizedPageAndCanBeRenderedBack() throws Exception {
     Path path = dir.resolve("phone-photo.jpg");
     assertTrue(ImageIO.write(new BufferedImage(4000, 3000, BufferedImage.TYPE_INT_RGB), "jpg", path.toFile()));
@@ -174,6 +224,11 @@ class PdfPageToolsTest {
     }
   }
 
+  /**
+   * 验证「mergeThroughMultipart和工作进程保留顺序和CleansJobDirectory」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test void mergeThroughMultipartAndWorkerPreservesOrderAndCleansJobDirectory() throws Exception {
     var one = new MockMultipartFile("files","../../same.pdf","application/pdf",
         Files.readAllBytes(pdf("first.pdf","Z")));

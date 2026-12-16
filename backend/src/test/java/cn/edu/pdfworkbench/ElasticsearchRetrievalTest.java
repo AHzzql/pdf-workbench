@@ -15,9 +15,15 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
 
+/**
+ * 覆盖 Elasticsearch检索 的预期行为、边界与失败分支。
+ */
 @Tag("compose")
 class ElasticsearchRetrievalTest {
   static final TestServices DATABASE = new TestServices();
+  /**
+   * close，供相关断言复用。
+   */
   @AfterAll static void close() { DATABASE.close(); }
   @TempDir Path directory;
   final String owner = UUID.randomUUID().toString();
@@ -29,6 +35,9 @@ class ElasticsearchRetrievalTest {
   AiRetrieval retrieval;
   cn.edu.pdfworkbench.tasks.TaskStore tasks;
 
+  /**
+   * setup，供相关断言复用。
+   */
   @BeforeEach
   void setup() {
     settings = new AiSettings(directory.toString(), "", "http://127.0.0.1:9", "http://127.0.0.1:9", "chat", "embed", "rank");
@@ -41,13 +50,36 @@ class ElasticsearchRetrievalTest {
     when(models.rerank(anyString(), anyList())).thenAnswer(call -> IntStream.range(0, ((List<?>)call.getArgument(1)).size()).boxed().toList());
   }
 
+  /**
+   * 文档，供相关断言复用。
+   *
+   * @param document 待处理的文档或文档标识
+   */
   void document(String document) {
     repository.save(new Document(document, "fixture.pdf", "hash", settings.indexVersion(), 2, false, "PARSED", "", 1));
   }
 
+  /**
+   * 文本块，供相关断言复用。
+   *
+   * @param id 当前资源的唯一标识
+   * @param text 本次处理的文本
+   * @return 本次操作得到的 Chunk
+   */
   static Chunk chunk(String id, String text) { return new Chunk(id, 1, 0, text.length(), text, List.of()); }
+  /**
+   * 向量，供相关断言复用。
+   *
+   * @param axis 传入的 int 类型参数 axis
+   * @return 本次操作得到的 float[]
+   */
   static float[] vector(int axis) { var vector = new float[1024]; vector[axis] = 1; return vector; }
 
+  /**
+   * 验证「cjkEnglish和向量QueriesEnforce工作区文档代次和文本块访问范围」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void cjkEnglishAndVectorQueriesEnforceWorkspaceDocumentGenerationAndChunkScope() throws Exception {
     var target = List.of(chunk("p1-0", "中文文档检索 multilingual needle"), chunk("p2-0", "范围外 excluded chapter"));
@@ -74,6 +106,11 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「independentClientReopensShared索引和RebuildPublishes仅New代次」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void independentClientReopensSharedIndexAndRebuildPublishesOnlyNewGeneration() throws Exception {
     try (var scope = repository.scope(owner, () -> true)) {
@@ -92,6 +129,11 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「partialBuild确实不发布和CanBeRetried」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void partialBuildDoesNotPublishAndCanBeRetried() throws Exception {
     try (var scope = repository.scope(owner, () -> true)) {
@@ -110,6 +152,9 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「过期和RevokedBuildTokensCannot发布发布状态或ClearAnother租约」场景的行为与断言。
+   */
   @Test
   void expiredAndRevokedBuildTokensCannotPublishReadyOrClearAnotherLease() {
     try (var scope = repository.scope(owner, () -> true)) {
@@ -132,6 +177,11 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「deletionDuringBuild阻止Late发布状态和SameIdsElsewhereRemainAccessible」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void deletionDuringBuildPreventsLateReadyAndSameIdsElsewhereRemainAccessible() throws Exception {
     var chunks = IntStream.range(0, 9).mapToObj(i -> chunk("p1-" + i, "document " + i)).toList();
@@ -155,6 +205,11 @@ class ElasticsearchRetrievalTest {
     try (var scope = repository.scope(secondOwner, () -> true)) { assertTrue(retrieval.ready(id, 1)); }
   }
 
+  /**
+   * cancellationReleasesTheDatabase租约和保留Interrupt状态，供相关断言复用。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void cancellationReleasesTheDatabaseLeaseAndPreservesInterruptStatus() throws Exception {
     when(models.embed(anyList())).thenAnswer(call -> {
@@ -164,6 +219,11 @@ class ElasticsearchRetrievalTest {
     verifyCancellationReleasesLease(retrieval);
   }
 
+  /**
+   * interruption之后AClaim带有未知OutcomeStillReleasesIts令牌，供相关断言复用。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void interruptionAfterAClaimWithUnknownOutcomeStillReleasesItsToken() throws Exception {
     var uncertain = spy(repository);
@@ -175,6 +235,12 @@ class ElasticsearchRetrievalTest {
     verifyCancellationReleasesLease(new AiRetrieval(uncertain, models, settings, index));
   }
 
+  /**
+   * 验证「verifyCancellationReleases租约」场景的行为与断言。
+   *
+   * @param cancelled 传入的 AiRetrieval 类型参数 cancelled
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   private void verifyCancellationReleasesLease(AiRetrieval cancelled) throws Exception {
     try (var scope = repository.scope(owner, () -> true)) { document(id); }
     var restored = new java.util.concurrent.atomic.AtomicBoolean();
@@ -197,6 +263,11 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「deletion失败保留Tombstone和重试Completes清理」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void deletionFailureKeepsTombstoneAndRetryCompletesCleanup() throws Exception {
     try (var scope = repository.scope(owner, () -> true)) {
@@ -222,6 +293,11 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「databaseLock序列化对话Creation带有Deletion」场景的行为与断言。
+   *
+   * @throws Exception 操作无法完成并将异常交给上层处理
+   */
   @Test
   void databaseLockSerializesConversationCreationWithDeletion() throws Exception {
     for (int iteration = 0; iteration < 8; iteration++) {
@@ -247,6 +323,9 @@ class ElasticsearchRetrievalTest {
     }
   }
 
+  /**
+   * 验证「authentication和ConnectionFailuresAre不为空Results」场景的行为与断言。
+   */
   @Test
   void authenticationAndConnectionFailuresAreNotEmptyResults() {
     var actual = DATABASE.searchSettings();

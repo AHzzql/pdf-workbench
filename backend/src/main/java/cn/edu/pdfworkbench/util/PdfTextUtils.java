@@ -12,6 +12,9 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 
 /** 分页文本、样式及正则检索。 */
 public final class PdfTextUtils {
+  /**
+   * 构造 PdfTextUtils，使用类中定义的默认初始状态。
+   */
   private PdfTextUtils() {}
 
   /**
@@ -57,18 +60,34 @@ public final class PdfTextUtils {
     return matches(extract(input, password, new TextOptions(options.pages(), true)), pattern);
   }
 
-  public static List<SearchMatch> search(PDDocument document, SearchOptions options) throws IOException {
+  /**
+   * 搜索。
+   *
+   * @param document 待处理的文档或文档标识
+   * @param options 控制本次操作的选项
+   * @return 按当前筛选或转换规则得到的 List&lt;SearchMatch&gt;
+   * @throws IOException 读取、写入或关闭输入输出资源失败
+   */
+  public static List<SearchMatch> search(PDDocument document, SearchOptions options)
+      throws IOException {
     var pattern = pattern(options);
     return matches(extract(document, new TextOptions(options.pages(), true)), pattern);
   }
 
+  /**
+   * 处理 PDF文本Utils 中的 表达式 操作。
+   *
+   * @param options 控制本次操作的选项
+   * @return 本次操作得到的 Pattern
+   */
   private static Pattern pattern(SearchOptions options) {
     Objects.requireNonNull(options, "搜索选项不能为空");
     if (options.pattern() == null || options.pattern().isBlank()) {
       throw new PdfParameterException("INVALID_REGEX", "搜索表达式不能为空");
     }
     int supported = Pattern.CASE_INSENSITIVE | Pattern.MULTILINE | Pattern.DOTALL;
-    if ((options.flags() & ~supported) != 0) throw new PdfParameterException("INVALID_REGEX", "不支持的搜索标记");
+    if ((options.flags() & ~supported) != 0)
+      throw new PdfParameterException("INVALID_REGEX", "不支持的搜索标记");
     try {
       return Pattern.compile(options.pattern(), options.flags());
     } catch (com.google.re2j.PatternSyntaxException exception) {
@@ -76,6 +95,13 @@ public final class PdfTextUtils {
     }
   }
 
+  /**
+   * 逐页匹配正文，将命中区间映射回字形，返回可高亮的去重矩形。
+   *
+   * @param result 本次处理使用的结果
+   * @param pattern 将要匹配的正则表达式
+   * @return 按当前筛选或转换规则得到的 List&lt;SearchMatch&gt;
+   */
   private static List<SearchMatch> matches(TextResult result, Pattern pattern) {
     List<SearchMatch> matches = new ArrayList<>();
     for (var page : result.pages()) {
