@@ -31,11 +31,7 @@ public class AccountSessionFilter extends OncePerRequestFilter {
     boolean ai = path.startsWith("/api/v1/pdf/ai/");
     try {
       var identity = AccountController.identity();
-      boolean check =
-          ai
-              || path.endsWith("/session")
-              || path.endsWith("/profile")
-              || path.endsWith("/password");
+      boolean check = ai || path.endsWith("/session") || path.endsWith("/profile") || path.endsWith("/password");
       if (identity != null && check && service.current(identity) == null) {
         var session = request.getSession(false);
         if (session != null) session.invalidate();
@@ -58,11 +54,7 @@ public class AccountSessionFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
       }
     } catch (ApiException e) {
-      response.setStatus(e.status());
-      response.setContentType("application/json;charset=UTF-8");
-      json.writeValue(
-          response.getWriter(),
-          new ApiExceptionHandler.ErrorBody(e.status(), e.code(), e.getMessage()));
+      new ApiExceptionHandler.ErrorBody(e.status(), e.code(), e.getMessage()).writeTo(response, json);
     }
   }
 }

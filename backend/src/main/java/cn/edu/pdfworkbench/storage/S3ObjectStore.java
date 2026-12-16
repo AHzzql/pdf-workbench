@@ -3,10 +3,10 @@ package cn.edu.pdfworkbench.storage;
 import cn.edu.pdfworkbench.exception.ApiException;
 import java.io.*;
 import java.nio.file.*;
-import java.security.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.Semaphore;
+import org.apache.commons.codec.digest.DigestUtils;
 import software.amazon.awssdk.auth.credentials.*;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
@@ -88,7 +88,7 @@ public final class S3ObjectStore implements AutoCloseable {
         long size = Files.size(source);
         if (size < 1 || size > key.kind.limit)
             throw new ApiException(413, "OBJECT_SIZE_LIMIT", "文件大小超过存储限制");
-        var digest = digest();
+        var digest = DigestUtils.getSha256Digest();
         try (var input = Files.newInputStream(source)) {
             byte[] buffer = new byte[8192];
             long total = 0;
@@ -143,6 +143,11 @@ public final class S3ObjectStore implements AutoCloseable {
         }
     }
 
+    // 回读校验与正常下载共用长度、摘要、超时和取消检查，不保留第二份文件。
+    void verify(ObjectRef ref) throws IOException {
+        read(ref, OutputStream.nullOutputStream());
+    }
+
     public byte[] getContent(ObjectRef ref) throws IOException {
         if (ref.key.kind != Kind.CONTENT)
             throw new IllegalArgumentException("Content object required");
@@ -160,7 +165,7 @@ public final class S3ObjectStore implements AutoCloseable {
             if (!Objects.equals(input.response().contentLength(), ref.bytes))
                 throw corrupt();
             long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
-            var digest = digest();
+            var digest = DigestUtils.getSha256Digest();
             byte[] buffer = new byte[8192];
             long total = 0;
             for (int n; (n = input.read(buffer)) != -1;) {
@@ -218,14 +223,6 @@ public final class S3ObjectStore implements AutoCloseable {
     private static void checkInterrupted() {
         if (Thread.currentThread().isInterrupted())
             throw new java.util.concurrent.CancellationException();
-    }
-
-    private static MessageDigest digest() {
-        try {
-            return MessageDigest.getInstance("SHA-256");
-        } catch (NoSuchAlgorithmException e) {
-            throw new IllegalStateException(e);
-        }
     }
 
     private static ApiException unavailable() {

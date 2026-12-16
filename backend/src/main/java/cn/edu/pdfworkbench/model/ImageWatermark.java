@@ -11,4 +11,8 @@ public record ImageWatermark(
     float width,
     float height,
     float angle,
-    float opacity) {}
+    float opacity) {
+  public ImageWatermark withImage(Path file) {
+    return new ImageWatermark(pages, file, x, y, width, height, angle, opacity);
+  }
+}

@@ -84,7 +84,7 @@ public class AiRetrieval {
 
   public List<Chunk> search(String documentId, String question, List<Chunk> allowed) throws IOException {
     var document = repository.document(documentId);
-    if (document.status().equals("DELETING")) throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
+    document.requireReadable();
     if (allowed.isEmpty()) return List.of();
     String generation = repository.indexGeneration(documentId);
     if (generation == null || !document.status().equals("READY") || !document.version().equals(settings.indexVersion()))

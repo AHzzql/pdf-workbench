@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import org.apache.pdfbox.contentstream.operator.color.*;
+import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.font.PDFont;
 import org.apache.pdfbox.pdmodel.graphics.color.PDColor;
@@ -23,7 +24,16 @@ final class TextCollector extends PDFTextStripper {
   private final List<String> diagnostics = new ArrayList<>();
   private PDPage page;
 
-  TextCollector(PDPage current) throws IOException {
+  // 页码从 1 开始，文本、表格和高亮批注使用相同的字形及坐标采集逻辑。
+  static TextResult.PageText collect(PDDocument document, int number, boolean paragraphs) throws IOException {
+    var collector = new TextCollector(document.getPage(number - 1));
+    collector.setStartPage(number);
+    collector.setEndPage(number);
+    collector.getText(document);
+    return collector.result(number, paragraphs);
+  }
+
+  private TextCollector(PDPage current) throws IOException {
     page = current;
     addOperator(new SetNonStrokingColorSpace(this));
     addOperator(new SetNonStrokingColor(this));
@@ -111,7 +121,7 @@ final class TextCollector extends PDFTextStripper {
     return new TextColor(value.getColorSpace().getName(), components, rgb);
   }
 
-  TextResult.PageText result(int pageNumber, boolean preserveParagraphs) {
+  private TextResult.PageText result(int pageNumber, boolean preserveParagraphs) {
     List<List<Glyph>> columns = splitColumns(glyphs);
     StringBuilder text = new StringBuilder();
     List<TextResult.TextSpan> spans = new ArrayList<>();

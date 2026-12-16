@@ -45,7 +45,6 @@ docker compose -p pdf-workbench-stirling --env-file .env.stirling.local -f compo
 
 - [架构与部署说明](docs/architecture.md) · [桌面端构建](desktop/README.md)
 - [贡献指南](CONTRIBUTING.md) · [版本记录](CHANGELOG.md) · [安全反馈](SECURITY.md)
-- [PRESS](frontend-v2/README.md) 是单独开发的 React 前端；当前 Docker 和桌面发行使用 Vue 工作台。
 
 项目自有代码采用 [Apache-2.0](LICENSE)。依赖、字体和运行时见[第三方许可说明](THIRD_PARTY_NOTICES.md)。
 

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.apache.pdfbox.pdmodel.PDDocument;
 
 /** 分页文本、样式及正则检索。 */
 public final class PdfTextUtils {
@@ -26,18 +27,18 @@ public final class PdfTextUtils {
   public static TextResult extract(Path input, String password, TextOptions options)
       throws IOException {
     Objects.requireNonNull(options, "文本选项不能为空");
-    try (var document = PdfFiles.openForExtraction(input, password)) {
-      var selection = PageSelection.parse(options.pages(), document.getNumberOfPages());
-      List<TextResult.PageText> pages = new ArrayList<>();
-      for (int number : selection.pages()) {
-        var collector = new TextCollector(document.getPage(number - 1));
-        collector.setStartPage(number);
-        collector.setEndPage(number);
-        collector.getText(document);
-        pages.add(collector.result(number, options.preserveParagraphs()));
-      }
-      return new TextResult(pages);
+    try (var document = PdfFiles.open(input, password)) {
+      return extract(document, options);
     }
+  }
+
+  /** 复用调用方已打开的文档，提取前仍检查复制权限。 */
+  public static TextResult extract(PDDocument document, TextOptions options) throws IOException {
+    PdfFiles.requireExtraction(document);
+    var pages = new ArrayList<TextResult.PageText>();
+    for (int number : PageSelection.parse(options.pages(), document.getNumberOfPages()).pages())
+      pages.add(TextCollector.collect(document, number, options.preserveParagraphs()));
+    return new TextResult(pages);
   }
 
   /**
@@ -52,19 +53,30 @@ public final class PdfTextUtils {
    */
   public static List<SearchMatch> search(Path input, String password, SearchOptions options)
       throws IOException {
+    var pattern = pattern(options);
+    return matches(extract(input, password, new TextOptions(options.pages(), true)), pattern);
+  }
+
+  public static List<SearchMatch> search(PDDocument document, SearchOptions options) throws IOException {
+    var pattern = pattern(options);
+    return matches(extract(document, new TextOptions(options.pages(), true)), pattern);
+  }
+
+  private static Pattern pattern(SearchOptions options) {
     Objects.requireNonNull(options, "搜索选项不能为空");
     if (options.pattern() == null || options.pattern().isBlank()) {
       throw new PdfParameterException("INVALID_REGEX", "搜索表达式不能为空");
     }
     int supported = Pattern.CASE_INSENSITIVE | Pattern.MULTILINE | Pattern.DOTALL;
     if ((options.flags() & ~supported) != 0) throw new PdfParameterException("INVALID_REGEX", "不支持的搜索标记");
-    Pattern pattern;
     try {
-      pattern = Pattern.compile(options.pattern(), options.flags());
+      return Pattern.compile(options.pattern(), options.flags());
     } catch (com.google.re2j.PatternSyntaxException exception) {
       throw new PdfParameterException("INVALID_REGEX", "正则表达式语法错误或不受支持", exception);
     }
-    var result = extract(input, password, new TextOptions(options.pages(), true));
+  }
+
+  private static List<SearchMatch> matches(TextResult result, Pattern pattern) {
     List<SearchMatch> matches = new ArrayList<>();
     for (var page : result.pages()) {
       var matcher = pattern.matcher(page.text());

@@ -1,6 +1,6 @@
 # Architecture and deployment
 
-Paperwork uses a shared API for its web workbench and Windows client. The Docker gateway serves the Vue build and proxies API calls to Spring Boot. The Electron client serves the Vue assets from the package and forwards API requests to the same local gateway. PRESS is a separate frontend and is not part of either package.
+Paperwork uses a shared API for its web workbench and Windows client. The Docker gateway serves the Vue build and proxies API calls to Spring Boot. The Electron client serves the Vue assets from the package and forwards API requests to the same local gateway.
 
 | Component | Responsibility |
 | --- | --- |

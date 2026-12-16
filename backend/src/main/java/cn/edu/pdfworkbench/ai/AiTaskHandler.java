@@ -36,8 +36,7 @@ public class AiTaskHandler implements TaskHandler {
     return switch (task.kind()) {
       case GENERATE -> generate(task);
       case INDEX -> {
-        var document = repository.document(task.document());
-        if (document.status().equals("DELETING")) throw new ApiException(409,"DOCUMENT_DELETING","文档正在清理");
+        repository.document(task.document()).requireReadable();
         var content = repository.content(task.document());
         if (!retrieval.ready(task.document(), content.chunks().size()))
           retrieval.index(task.document(), content.chunks(), stage -> tasks.stage(task,stage),

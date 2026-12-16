@@ -48,20 +48,14 @@ public final class PdfWatermarkUtils {
         font = PDType0Font.load(document, stream, true);
       }
       font.encode(options.text());
-      for (int number : pages.pages()) {
-        var page = document.getPage(number - 1);
-        validatePage(page, options.x(), options.y());
-        try (var content = content(document, page, options.opacity())) {
-          content.beginText();
-          content.setFont(font, options.fontSize());
-          content.setNonStrokingColor(new Color(options.rgb()));
-          content.setTextMatrix(
-              Matrix.getRotateInstance(Math.toRadians(options.angle()), options.x(), options.y()));
-          content.showText(options.text());
-          content.endText();
-          content.restoreGraphicsState();
-        }
-      }
+      draw(document, pages, options.x(), options.y(), options.angle(), options.opacity(), (content, matrix) -> {
+        content.beginText();
+        content.setFont(font, options.fontSize());
+        content.setNonStrokingColor(new Color(options.rgb()));
+        content.setTextMatrix(matrix);
+        content.showText(options.text());
+        content.endText();
+      });
       PdfFiles.saveIncremental(document, output);
     }
   }
@@ -85,16 +79,10 @@ public final class PdfWatermarkUtils {
       var image = LosslessFactory.createFromImage(document, raster);
       float scale =
           Math.min(options.width() / raster.getWidth(), options.height() / raster.getHeight());
-      for (int number : pages.pages()) {
-        var page = document.getPage(number - 1);
-        validatePage(page, options.x(), options.y());
-        try (var content = content(document, page, options.opacity())) {
-          content.transform(
-              Matrix.getRotateInstance(Math.toRadians(options.angle()), options.x(), options.y()));
-          content.drawImage(image, 0, 0, raster.getWidth() * scale, raster.getHeight() * scale);
-          content.restoreGraphicsState();
-        }
-      }
+      draw(document, pages, options.x(), options.y(), options.angle(), options.opacity(), (content, matrix) -> {
+        content.transform(matrix);
+        content.drawImage(image, 0, 0, raster.getWidth() * scale, raster.getHeight() * scale);
+      });
       PdfFiles.saveIncremental(document, output);
     } finally {
       raster.flush();
@@ -147,24 +135,27 @@ public final class PdfWatermarkUtils {
       throw new PdfProcessingException("PDF_SIGNED", "已签名文档不能添加水印");
   }
 
-  private static PDPageContentStream content(PDDocument document, PDPage page, float opacity)
-      throws IOException {
-    var content =
-        new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true);
-    try {
-      content.saveGraphicsState();
-      var state = new PDExtendedGraphicsState();
-      state.setNonStrokingAlphaConstant(opacity);
-      state.setStrokingAlphaConstant(opacity);
-      content.setGraphicsStateParameters(state);
-      return content;
-    } catch (IOException | RuntimeException exception) {
-      try {
-        content.close();
-      } catch (IOException close) {
-        exception.addSuppressed(close);
+  @FunctionalInterface
+  private interface Watermark {
+    void paint(PDPageContentStream content, Matrix matrix) throws IOException;
+  }
+
+  // 共享页面边界检查和透明度设置，每页单独保存和还原绘图状态。
+  private static void draw(PDDocument document, PageSelection pages, float x, float y, float angle,
+      float opacity, Watermark watermark) throws IOException {
+    var state = new PDExtendedGraphicsState();
+    state.setNonStrokingAlphaConstant(opacity);
+    state.setStrokingAlphaConstant(opacity);
+    var matrix = Matrix.getRotateInstance(Math.toRadians(angle), x, y);
+    for (int number : pages.pages()) {
+      var page = document.getPage(number - 1);
+      validatePage(page, x, y);
+      try (var content = new PDPageContentStream(document, page, PDPageContentStream.AppendMode.APPEND, true, true)) {
+        content.saveGraphicsState();
+        content.setGraphicsStateParameters(state);
+        watermark.paint(content, matrix);
+        content.restoreGraphicsState();
       }
-      throw exception;
     }
   }
 }

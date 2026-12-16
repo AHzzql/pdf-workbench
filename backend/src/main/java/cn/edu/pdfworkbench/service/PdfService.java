@@ -80,8 +80,7 @@ public class PdfService {
       String alias,String reason,String location,HttpServletResponse response) throws IOException {
     Map<String,Object> options=new LinkedHashMap<>(); options.put("certificatePassword",certificatePassword);
     options.put("alias",alias); options.put("reason",reason); options.put("location",location);
-    Map<String,MultipartFile> attachments=new LinkedHashMap<>(); attachments.put("certificate.p12",certificate);
-    run(file,password,"SIGN",options,attachments,response);
+    run(file, password, "SIGN", options, Collections.singletonMap("certificate.p12", certificate), response);
   }
   public void verify(MultipartFile file,String password,MultipartFile trust,HttpServletResponse response) throws IOException {
     boolean present=trust!=null&&!trust.isEmpty();
@@ -93,12 +92,8 @@ public class PdfService {
   }
   public void watermark(MultipartFile file,String password,TextWatermark text,ImageWatermark image,
       MultipartFile picture,HttpServletResponse response) throws IOException {
-    Map<String,MultipartFile> attachments=new LinkedHashMap<>();
-    if(text!=null) run(file,password,"WATERMARK_TEXT",text,Map.of(),response);
-    else {
-      attachments.put("watermark.image",picture);
-      run(file,password,"WATERMARK_IMAGE",new ImageWatermark(image.pages(),null,image.x(),image.y(),
-          image.width(),image.height(),image.angle(),image.opacity()),attachments,response);
-    }
+    if (text != null) run(file, password, "WATERMARK_TEXT", text, Map.of(), response);
+    else run(file, password, "WATERMARK_IMAGE", image.withImage(null),
+        Collections.singletonMap("watermark.image", picture), response);
   }
 }

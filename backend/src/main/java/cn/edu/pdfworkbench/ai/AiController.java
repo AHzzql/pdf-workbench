@@ -61,7 +61,7 @@ public class AiController {
   @GetMapping("/documents/{id}/chapters")
   @Operation(summary = "读取文档目录")
   public List<Chapter> chapters(@PathVariable String id) throws Exception {
-    readable(id);
+    repository.document(id).requireReadable();
     return repository.content(id).chapters();
   }
 
@@ -70,18 +70,20 @@ public class AiController {
   @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode="200",content=@io.swagger.v3.oas.annotations.media.Content(
       mediaType="application/pdf",schema=@io.swagger.v3.oas.annotations.media.Schema(type="string",format="binary")))
   public void file(@PathVariable String id, jakarta.servlet.http.HttpServletResponse response) throws java.io.IOException {
-    readable(id);
+    repository.document(id).requireReadable();
     if (!downloads.tryAcquire()) throw new ApiException(503,"DOWNLOAD_CAPACITY","文件下载繁忙，请稍后重试");
     java.nio.file.Path directory = null;
     try {
+      java.nio.file.Path pdf;
       try {
         Files.createDirectories(repository.root());
-        directory = Files.createTempDirectory(repository.root(),"download-");
-      } catch (java.io.IOException e) { throw new ApiException(503,"DOWNLOAD_STORAGE_UNAVAILABLE","下载临时存储暂不可用"); }
-      var pdf = directory.resolve("document.pdf");
-      try { repository.pdf(id,pdf); }
-      catch (java.io.IOException e) { throw new ApiException(503,"DOWNLOAD_STORAGE_UNAVAILABLE","下载临时存储暂不可用"); }
-      readable(id); repository.requireAccess();
+        directory = Files.createTempDirectory(repository.root(), "download-");
+        pdf = directory.resolve("document.pdf");
+        repository.pdf(id, pdf);
+      } catch (java.io.IOException e) {
+        throw new ApiException(503, "DOWNLOAD_STORAGE_UNAVAILABLE", "下载临时存储暂不可用");
+      }
+      repository.document(id).requireReadable(); repository.requireAccess();
       response.setContentType(MediaType.APPLICATION_PDF_VALUE);
       response.setHeader("Content-Disposition","attachment; filename=\"document.pdf\"");
       response.setContentLengthLong(Files.size(pdf));
@@ -89,7 +91,7 @@ public class AiController {
         byte[] buffer = new byte[65536]; long checked = System.nanoTime();
         for (int n; (n=input.read(buffer))!=-1;) {
           if (System.nanoTime()-checked>=java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(250)) {
-            repository.requireAccess(); readable(id); checked=System.nanoTime();
+            repository.requireAccess(); repository.document(id).requireReadable(); checked=System.nanoTime();
           }
           response.getOutputStream().write(buffer,0,n);
         }
@@ -99,11 +101,6 @@ public class AiController {
         if (directory!=null) { Files.deleteIfExists(directory.resolve("document.pdf")); Files.deleteIfExists(directory); }
       } finally { downloads.release(); }
     }
-  }
-
-  private void readable(String id) {
-    if (repository.document(id).status().equals("DELETING"))
-      throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
   }
 
   @DeleteMapping("/documents/{id}")
@@ -136,13 +133,8 @@ public class AiController {
       throw new ApiException(400, "INVALID_TITLE", "会话名称为 1 至 80 字符");
     synchronized (runs) {
       var old = repository.conversation(id);
-      var c =
-          new Conversation(
-              id,
-              old.documentId(),
-              request.title().strip(),
-              old.createdAt(),
-              System.currentTimeMillis());
+      var c = new Conversation(id, old.documentId(), request.title().strip(), old.createdAt(),
+          System.currentTimeMillis());
       repository.save(c);
       return c;
     }

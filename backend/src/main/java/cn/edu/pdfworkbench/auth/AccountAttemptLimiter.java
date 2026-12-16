@@ -1,9 +1,8 @@
 package cn.edu.pdfworkbench.auth;
 
 import cn.edu.pdfworkbench.exception.ApiException;
-import java.nio.charset.StandardCharsets;
-import java.security.*;
-import java.util.*;
+import java.util.List;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -31,9 +30,7 @@ public class AccountAttemptLimiter {
   }
 
   private String key(String value) {
-    try {
-      return namespace + ":attempts:" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
-    } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    return namespace + ":attempts:" + DigestUtils.sha256Hex(value);
   }
 
   public void check(String value, int limit, boolean consume) {

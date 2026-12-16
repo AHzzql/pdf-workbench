@@ -150,7 +150,7 @@ class S3ObjectStoreTest {
   }
 
   @Test void objectKindsAndManifestsRejectUnboundedInput() throws Exception {
-    try (var store = new S3ObjectStore(new S3Settings("http://127.0.0.1:9", "us-east-1", "pdf-workbench-private", "unused", "unused"))) {
+    try (var store = offlineStore()) {
       var empty = Files.createFile(directory.resolve("empty"));
       assertEquals(413, assertThrows(ApiException.class, () -> store.inspect(key(S3ObjectStore.Kind.PDF), empty)).status());
       var huge = directory.resolve("huge");
@@ -315,9 +315,13 @@ class S3ObjectStoreTest {
     } finally { release.countDown(); server.stop(0); executor.shutdownNow(); }
   }
 
+  private S3ObjectStore offlineStore() {
+    return new S3ObjectStore(new S3Settings("http://127.0.0.1:9", "us-east-1", "pdf-workbench-private", "unused", "unused"));
+  }
+
   @Test void interruptedOperationsDoNotStartTransfers() throws Exception {
     var source = Files.writeString(directory.resolve("source"), "test");
-    try (var store = new S3ObjectStore(local())) {
+    try (var store = offlineStore()) {
       var ref = store.inspect(key(S3ObjectStore.Kind.CONTENT), source);
       Thread.currentThread().interrupt();
       try {

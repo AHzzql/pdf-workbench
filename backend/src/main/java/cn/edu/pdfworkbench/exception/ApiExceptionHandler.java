@@ -1,5 +1,7 @@
 package cn.edu.pdfworkbench.exception;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -21,7 +23,14 @@ public class ApiExceptionHandler {
     return error(405, "METHOD_NOT_ALLOWED", "不支持此请求方法");
   }
 
-  public record ErrorBody(int status, String code, String message) {}
+  public record ErrorBody(int status, String code, String message) {
+    // 过滤器可能先于控制器返回错误，响应字段、状态码和字符集保持一致。
+    public void writeTo(HttpServletResponse response, ObjectMapper json) throws IOException {
+      response.setStatus(status);
+      response.setContentType("application/json;charset=UTF-8");
+      json.writeValue(response.getWriter(), this);
+    }
+  }
 
   @ExceptionHandler(org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException.class)
   ResponseEntity<ErrorBody> password(Exception e) {

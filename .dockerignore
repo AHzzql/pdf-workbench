@@ -13,8 +13,10 @@ frontend/dist
 frontend/coverage
 frontend/test-results
 frontend/playwright-report
-frontend-v2
 desktop
 docs
 output
 tools
+assets
+out
+work

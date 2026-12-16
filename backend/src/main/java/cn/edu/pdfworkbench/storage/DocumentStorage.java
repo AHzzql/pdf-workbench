@@ -75,6 +75,26 @@ public final class DocumentStorage {
         });
     }
 
+    /** 上传失败或发布事务回滚时回收暂存清单，保留最初的异常。 */
+    public void uploadAndPublish(Manifest value, Path pdf, Path content, Runnable checkAccess, Runnable save)
+            throws IOException {
+        try {
+            upload(value, pdf, content);
+            checkAccess.run();
+            publish(value, () -> {
+                checkAccess.run();
+                save.run();
+            });
+        } catch (IOException | RuntimeException error) {
+            try {
+                abandon(value);
+            } catch (RuntimeException cleanup) {
+                error.addSuppressed(cleanup);
+            }
+            throw error;
+        }
+    }
+
     public void upload(Manifest value, Path pdf, Path content) throws IOException {
         outsideTransaction();
         var current = get(value.workspace, value.document, value.generation, false);
@@ -84,9 +104,9 @@ public final class DocumentStorage {
         renew(current);
         putOrVerify(current.content, content);
         renew(current);
-        verify(current.pdf);
+        objects.verify(current.pdf);
         renew(current);
-        objects.getContent(current.content);
+        objects.verify(current.content);
         if (jdbc.update(
                 "UPDATE document_files SET verified_at=clock_timestamp() WHERE workspace_id=?::uuid AND document_id=?::uuid AND generation=?::uuid"
                         + " AND state='STAGING' AND lease_until>clock_timestamp()",
@@ -100,22 +120,7 @@ public final class DocumentStorage {
         } catch (ApiException e) {
             if (!e.code().equals("OBJECT_EXISTS"))
                 throw e;
-            verify(ref);
-        }
-    }
-
-    private void verify(S3ObjectStore.ObjectRef ref) throws IOException {
-        if (ref.key().kind() == S3ObjectStore.Kind.CONTENT) {
-            objects.getContent(ref);
-            return;
-        }
-        Path directory = Files.createTempDirectory("pdf-object-verify-");
-        Path copy = directory.resolve("source.pdf");
-        try {
-            objects.get(ref, copy);
-        } finally {
-            Files.deleteIfExists(copy);
-            Files.deleteIfExists(directory);
+            objects.verify(ref);
         }
     }
 

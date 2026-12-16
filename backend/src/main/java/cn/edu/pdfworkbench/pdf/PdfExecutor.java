@@ -1,7 +1,7 @@
 package cn.edu.pdfworkbench.pdf;
 
 import cn.edu.pdfworkbench.exception.*;
-import cn.edu.pdfworkbench.util.WordConversionUtils;
+import cn.edu.pdfworkbench.util.PdfFiles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
 import java.io.*;
@@ -12,6 +12,7 @@ import java.util.concurrent.Semaphore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.web.multipart.MultipartFile;
 
 @Service
@@ -65,25 +66,16 @@ public class PdfExecutor implements AutoCloseable {
             throw new IllegalArgumentException("Unknown attachment");
         if (!slots.tryAcquire())
             throw new ApiException(429, "CAPACITY_EXCEEDED", "同时处理任务已达上限");
-        Path dir = null;
-        Throwable failure = null;
-        try {
-            try {
-                dir = Files.createTempDirectory(root, "pdf-workbench-");
-            } catch (IOException e) {
-                throw new PdfProcessingException("OUTPUT_CREATE_FAILED", "处理工作目录无法创建", e);
-            }
+        try (var workspace = createWorkspace()) {
+            Path dir = workspace.path();
             boolean word = operation.equals("WORD_TO_PDF");
             Path input = dir.resolve(batch ? "source-0" : word ? "input.docx" : "input.pdf");
             long remaining = 52428800L;
             for (int i = 0; i < files.size(); i++) {
                 Path path = upload(files.get(i), batch ? dir.resolve("source-" + i) : input, remaining);
                 remaining -= Files.size(path);
-                if (!word && !operation.equals("IMAGES_TO_PDF"))
-                    try (var stream = Files.newInputStream(path)) {
-                        if (!Arrays.equals(stream.readNBytes(5), new byte[] { 37, 80, 68, 70, 45 }))
-                            throw new ApiException(415, "UNSUPPORTED_FORMAT", "文件不是 PDF 格式");
-                    }
+                if (!word && !operation.equals("IMAGES_TO_PDF") && !PdfFiles.hasHeader(path))
+                    throw new ApiException(415, "UNSUPPORTED_FORMAT", "文件不是 PDF 格式");
             }
             for (var entry : attachments.entrySet())
                 upload(entry.getValue(), dir.resolve(entry.getKey()), ATTACHMENTS.get(entry.getKey()));
@@ -119,14 +111,8 @@ public class PdfExecutor implements AutoCloseable {
                     default -> throw invalid();
                 }
             }
-            if (result.status() != 200 || result.contentType() == null || !Set.of("application/json;charset=UTF-8",
-                    "application/pdf", "text/csv;charset=UTF-8", "application/zip", WordConversionUtils.DOCX_MIME)
-                    .contains(result.contentType()))
-                throw invalid();
-            if (result.downloadName() != null && !Set.of("table.csv", "images.zip", "encrypted.pdf", "signed.pdf",
-                    "unsigned.pdf", "watermarked.pdf", "annotated.pdf", "merged.pdf", "organized.pdf",
-                    "split.zip", "pages.zip", "converted.pdf", "word-converted.pdf", "pdf-converted.docx")
-                    .contains(result.downloadName()))
+            if (result.status() != 200 || result.contentType() == null
+                    || !result.contentType().equals(PdfJobResult.mediaType(result.downloadName())))
                 throw invalid();
             for (var h : result.headers().entrySet())
                 if (!Set.of("X-Images-Total", "X-Images-Exported").contains(h.getKey())
@@ -138,52 +124,35 @@ public class PdfExecutor implements AutoCloseable {
             if (Files.size(output) > limit)
                 throw new ApiException(413, "OUTPUT_LIMIT", "输出数据超过大小限制");
             return reader.read(input, output, result);
-        } catch (IOException | RuntimeException | Error e) {
-            failure = e;
-            throw e;
         } finally {
-            try {
-                if (dir != null)
-                    try (var paths = Files.walk(dir)) {
-                        for (Path path : paths.sorted(Comparator.reverseOrder()).toList())
-                            Files.deleteIfExists(path);
-                    } catch (IOException cleanup) {
-                        if (failure != null)
-                            failure.addSuppressed(cleanup);
-                        else
-                            throw cleanup;
-                    }
-            } finally {
-                slots.release();
-            }
+            slots.release();
+        }
+    }
+
+    // 先清理任务目录再归还并发名额。资源块会把清理异常附加到原始异常上。
+    private record Workspace(Path path) implements Closeable {
+        @Override public void close() throws IOException {
+            FileSystemUtils.deleteRecursively(path);
+        }
+    }
+
+    private Workspace createWorkspace() throws PdfProcessingException {
+        try {
+            return new Workspace(Files.createTempDirectory(root, "pdf-workbench-"));
+        } catch (IOException e) {
+            throw new PdfProcessingException("OUTPUT_CREATE_FAILED", "处理工作目录无法创建", e);
         }
     }
 
     private byte[] requestBytes(PdfJobRequest request) throws IOException {
         var buffer = new ByteArrayOutputStream(4096) {
-            private void reserve(int length) {
-                if (length > 65536 - count)
-                    throw new ApiException(400, "PDF_REQUEST_LIMIT", "PDF 处理参数超过大小限制");
-            }
-
-            @Override
-            public synchronized void write(int value) {
-                reserve(1);
-                super.write(value);
-            }
-
-            @Override
-            public synchronized void write(byte[] bytes, int offset, int length) {
-                reserve(length);
-                super.write(bytes, offset, length);
-            }
-
             void clear() {
                 Arrays.fill(buf, (byte) 0);
             }
         };
         try {
-            mapper.writeValue(buffer, request);
+            mapper.writeValue(new LimitedOutputStream(buffer, PdfJobRequest.MAX_BYTES,
+                    () -> new ApiException(400, "PDF_REQUEST_LIMIT", "PDF 处理参数超过大小限制")), request);
             return buffer.toByteArray();
         } catch (IOException error) {
             for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause())
@@ -198,23 +167,19 @@ public class PdfExecutor implements AutoCloseable {
     private static Path upload(MultipartFile file, Path target, long limit) throws IOException {
         if (file == null || file.isEmpty())
             throw new ApiException(400, "FILE_REQUIRED", "请选择文件");
-        if (file.getSize() > limit)
-            throw new ApiException(413, "FILE_TOO_LARGE", "上传文件超过大小限制");
+        if (file.getSize() > limit) throw fileTooLarge();
         try (var input = file.getInputStream();
-                var output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW)) {
-            byte[] buffer = new byte[16384];
-            long total = 0;
-            int count;
-            while ((count = input.read(buffer)) != -1) {
-                if (count > limit - total)
-                    throw new ApiException(413, "FILE_TOO_LARGE", "上传文件超过大小限制");
-                output.write(buffer, 0, count);
-                total += count;
-            }
+                var output = new LimitedOutputStream(Files.newOutputStream(target, StandardOpenOption.CREATE_NEW),
+                        limit, PdfExecutor::fileTooLarge)) {
+            input.transferTo(output);
         } catch (IOException e) {
             throw new PdfProcessingException("OUTPUT_CREATE_FAILED", "上传暂存文件无法写入", e);
         }
         return target;
+    }
+
+    private static ApiException fileTooLarge() {
+        return new ApiException(413, "FILE_TOO_LARGE", "上传文件超过大小限制");
     }
 
     private static ApiException invalid() {

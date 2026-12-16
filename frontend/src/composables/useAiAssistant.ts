@@ -1,4 +1,4 @@
-import { chatSpace, ensureChatSpace } from "./useAccount";
+import { chatSpace, ensureChatSpace, useAccount } from "./useAccount";
 import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { AI_BASE, aiRequest, documentFile } from "../api/ai";
 import type {
@@ -12,11 +12,14 @@ import type {
 import type { Selection } from "../types/pdf";
 type AssistantEvents = {
   (event: "locate", selection: Selection): void;
-  (event: "restore", file: File): void;
   (event: "password", value: string): void;
 };
 export function useAiAssistant(
-  props: Readonly<{ file: File | null; password: string }>,
+  props: Readonly<{
+    file: File | null;
+    password: string;
+    restoreFile?: (file: File, current: () => boolean) => Promise<boolean>;
+  }>,
   emit: AssistantEvents,
 ) {
   const opened = ref(false),
@@ -44,7 +47,8 @@ export function useAiAssistant(
     launcher = ref<HTMLButtonElement | null>(null);
   let source: EventSource | null = null,
     revision = 0,
-    restoring = false,
+    restoringFile: File | null = null,
+    restoreVersion = 0,
     initialized = false,
     autoWelcome = true;
   const running = computed(() =>
@@ -129,7 +133,10 @@ export function useAiAssistant(
   function fail(e: unknown) {
     error.value = e instanceof Error ? e.message : "请求失败，请重试";
   }
+  let recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   function disconnect() {
+    clearTimeout(recoveryTimer);
+    recoveryTimer = undefined;
     source?.close();
     source = null;
   }
@@ -151,13 +158,15 @@ export function useAiAssistant(
   watch(
     chatSpace,
     (_space, previous) => {
-      if (!previous) return;
+      if (!previous && !useAccount().user.value) return;
       autoWelcome = false;
       reset(true);
       history.value = [];
       historyQuery.value = "";
       renameId.value = "";
+      renameTitle.value = "";
       deleteId.value = "";
+      deleteDocument.value = true;
       initialized = false;
       configured.value = null;
       if (opened.value) void open();
@@ -167,7 +176,7 @@ export function useAiAssistant(
   watch(
     () => props.file,
     (file) => {
-      if (!restoring && (file || autoWelcome)) {
+      if ((!restoringFile || file !== restoringFile) && (file || autoWelcome)) {
         autoWelcome = true;
         reset();
         if (opened.value && configured.value === true) void startWelcome();
@@ -195,9 +204,13 @@ export function useAiAssistant(
       }
   }
   async function restore(c: Conversation) {
-    const current = ++revision;
+    const attempt = ++restoreVersion;
+    let activeRevision = revision;
     const space = chatSpace.value;
-    disconnect();
+    const current = () =>
+      attempt === restoreVersion &&
+      activeRevision === revision &&
+      space === chatSpace.value;
     busy.value = true;
     error.value = "";
     try {
@@ -206,15 +219,23 @@ export function useAiAssistant(
         aiRequest<AiMessage[]>(`/conversations/${c.id}/messages`),
         aiRequest<Chapter[]>(`/documents/${c.documentId}/chapters`),
       ]);
+      if (!current()) return;
       const file = await documentFile(doc.id, doc.name, space);
-      if (current !== revision) return;
-      restoring = true;
-      emit("restore", file);
+      if (!current()) return;
+      // 父组件确认文件已打开后才提交会话，失败时保留旧订阅和历史指针。
+      restoringFile = file;
+      if (props.restoreFile && !(await props.restoreFile(file, current))) {
+        if (current()) error.value = "未能打开历史文档，请检查工作区容量后重试";
+        return;
+      }
       await nextTick();
-      restoring = false;
-      if (current !== revision) return;
+      if (!current() || (props.restoreFile && props.file !== file)) return;
+      activeRevision = ++revision;
+      disconnect();
       document.value = doc;
       conversation.value = c;
+      question.value = "";
+      stage.value = "";
       autoWelcome = true;
       messages.value = list;
       chapters.value = outline;
@@ -222,14 +243,16 @@ export function useAiAssistant(
       outlineVisible.value = false;
       historyVisible.value = false;
       saveLast(c.id);
-      if (running.value) subscribe(running.value.id, current);
+      if (running.value) subscribe(running.value.id, revision);
       await nextTick();
       if (list.some((message) => message.role === "user")) scroll(true);
     } catch (e) {
-      if (current === revision) fail(e);
+      if (current()) fail(e);
     } finally {
-      restoring = false;
-      if (current === revision) busy.value = false;
+      if (attempt === restoreVersion) {
+        restoringFile = null;
+        if (current()) busy.value = false;
+      }
     }
   }
   function scroll(force = false) {
@@ -241,49 +264,77 @@ export function useAiAssistant(
     disconnect();
     const events = new EventSource(`${AI_BASE}/runs/${id}/events`);
     source = events;
-    events.addEventListener("snapshot", (event) => {
-      if (current !== revision) {
-        events.close();
+    const active = () => current === revision && source === events;
+    let querying = false;
+    let failures = 0;
+    // 推送和断线补查遵循同一顺序，已结束或已切换的会话不再接收更新。
+    function apply(message: AiMessage, progress: string) {
+      if (
+        !active() ||
+        message.id !== id ||
+        message.conversationId !== conversation.value?.id
+      )
+        return;
+      const index = messages.value.findIndex((m) => m.id === id);
+      const previous = messages.value[index];
+      if (
+        previous &&
+        (previous.sequence > message.sequence ||
+          (previous.status !== "RUNNING" && message.status === "RUNNING"))
+      )
+        return;
+      if (previous) messages.value[index] = message;
+      else messages.value.push(message);
+      failures = 0;
+      stage.value = progress;
+      if (message.mode !== "WELCOME") void nextTick(() => scroll());
+      if (message.status !== "RUNNING") {
+        disconnect();
+        void loadHistory().catch((e) => {
+          if (current === revision) fail(e);
+        });
+      }
+    }
+    async function recover() {
+      if (!active() || querying) return;
+      if (running.value?.id !== id) {
+        disconnect();
         return;
       }
+      querying = true;
+      stage.value = "连接中断，正在恢复…";
+      try {
+        const message = await aiRequest<AiMessage>(`/runs/${id}`);
+        apply(message, "");
+        failures = 0;
+      } catch {
+        if (!active()) return;
+        if (++failures >= 3) {
+          disconnect();
+          error.value = "连接未恢复，请重新打开历史对话";
+          stage.value = "连接已断开";
+          return;
+        }
+      } finally {
+        querying = false;
+      }
+      // 部分连接会永久关闭，浏览器不会主动重连，此时继续查询运行状态。
+      if (active() && events.readyState === EventSource.CLOSED)
+        recoveryTimer = setTimeout(recover, 2000);
+    }
+    events.addEventListener("snapshot", (event) => {
+      if (!active()) return;
       try {
         const snapshot = JSON.parse((event as MessageEvent).data) as {
           message: AiMessage;
           stage: string;
         };
-        const index = messages.value.findIndex(
-          (m) => m.id === snapshot.message.id,
-        );
-        if (
-          index >= 0 &&
-          messages.value[index]!.sequence > snapshot.message.sequence
-        )
-          return;
-        if (index >= 0) messages.value[index] = snapshot.message;
-        else messages.value.push(snapshot.message);
-        stage.value = snapshot.stage;
-        if (snapshot.message.mode !== "WELCOME") void nextTick(() => scroll());
-        if (snapshot.message.status !== "RUNNING") {
-          events.close();
-          if (source === events) source = null;
-          void loadHistory().catch(fail);
-        }
+        apply(snapshot.message, snapshot.stage);
       } catch {
-        error.value = "生成消息无法解析，请从历史对话重新打开";
-        events.close();
+        void recover();
       }
     });
-    events.onerror = () => {
-      if (current === revision && running.value) {
-        stage.value = "连接中断，正在恢复…";
-        void aiRequest(`/runs/${id}`).catch(() => {
-          if (current === revision) {
-            disconnect();
-            error.value = "账户或连接已变化，请重新打开历史对话";
-          }
-        });
-      }
-    };
+    events.onerror = () => void recover();
   }
   async function ensureConversation(current: number) {
     const file = props.file;
@@ -379,18 +430,23 @@ export function useAiAssistant(
   async function stop() {
     if (!running.value) return;
     const current = revision;
+    const id = running.value.id;
     try {
-      const m = await aiRequest<AiMessage>(
-        `/runs/${running.value.id}/cancel`,
-        "POST",
-      );
-      if (current !== revision) return;
+      const m = await aiRequest<AiMessage>(`/runs/${id}/cancel`, "POST");
+      if (
+        current !== revision ||
+        running.value?.id !== id ||
+        m.id !== id ||
+        m.conversationId !== conversation.value?.id ||
+        m.sequence < running.value.sequence
+      )
+        return;
       const i = messages.value.findIndex((v) => v.id === m.id);
       if (i >= 0) messages.value[i] = m;
       disconnect();
       stage.value = "已停止";
     } catch (e) {
-      fail(e);
+      if (current === revision) fail(e);
     }
   }
   async function retry(message: AiMessage) {
@@ -468,7 +524,10 @@ export function useAiAssistant(
       fail(e);
     }
   }
-  onBeforeUnmount(disconnect);
+  onBeforeUnmount(() => {
+    revision++;
+    disconnect();
+  });
 
   return {
     opened,

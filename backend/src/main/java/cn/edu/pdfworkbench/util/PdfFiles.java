@@ -8,34 +8,30 @@ import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.encryption.InvalidPasswordException;
 
-final class PdfFiles {
+public final class PdfFiles {
   private PdfFiles() {}
 
-  static PDDocument openForExtraction(Path input, String password) throws IOException {
-    PDDocument document = open(input, password);
-    if (!document.getCurrentAccessPermission().canExtractContent()) {
-      var error = new PdfProcessingException("PDF_PERMISSION_DENIED", "文档不允许提取内容");
-      try {
-        document.close();
-      } catch (IOException closeError) {
-        error.addSuppressed(closeError);
-      }
-      throw error;
+  public static boolean hasHeader(Path input) throws IOException {
+    try (var stream = Files.newInputStream(input)) {
+      return java.util.Arrays.equals(stream.readNBytes(5), "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
     }
-    return document;
   }
 
-  static PDDocument open(Path input, String password) throws IOException {
+  // 已打开文档由调用者统一关闭，权限校验失败也由调用者的资源块处理。
+  static void requireExtraction(PDDocument document) throws PdfProcessingException {
+    if (!document.getCurrentAccessPermission().canExtractContent())
+      throw new PdfProcessingException("PDF_PERMISSION_DENIED", "文档不允许提取内容");
+  }
+
+  public static PDDocument open(Path input, String password) throws IOException {
     if (input == null || !Files.isRegularFile(input)) {
       throw new IllegalArgumentException("输入文件不存在");
     }
-    PDDocument document;
     try {
-      document = Loader.loadPDF(input.toFile(), password == null ? "" : password);
+      return Loader.loadPDF(input.toFile(), password == null ? "" : password);
     } catch (InvalidPasswordException exception) {
       throw PdfProcessingException.password(password, exception);
     }
-    return document;
   }
 
   static void validateOutput(Path input, Path output) throws IOException {
@@ -57,27 +53,23 @@ final class PdfFiles {
   }
 
   static void save(PDDocument document, Path output) throws IOException {
-    Path temporary = temporaryOutput(output, "pdf-");
-    try {
-      document.save(temporary.toFile());
-      Files.move(temporary, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    } catch (IOException | RuntimeException exception) {
-      try {
-        Files.deleteIfExists(temporary);
-      } catch (IOException cleanup) {
-        exception.addSuppressed(cleanup);
-      }
-      if (exception instanceof IOException io)
-        throw new PdfProcessingException("OUTPUT_CREATE_FAILED", "PDF 输出文件无法写入", io);
-      throw exception;
-    }
+    writeOutput(document, output, false);
   }
 
   static void saveIncremental(PDDocument document, Path output) throws IOException {
+    writeOutput(document, output, true);
+  }
+
+  // 两种保存方式共用失败清理逻辑。增量写入须先关闭输出流，再替换目标文件。
+  private static void writeOutput(PDDocument document, Path output, boolean incremental) throws IOException {
     Path temporary = temporaryOutput(output, "pdf-");
     try {
-      try (var stream = Files.newOutputStream(temporary)) {
-        document.saveIncremental(stream);
+      if (incremental) {
+        try (var stream = Files.newOutputStream(temporary)) {
+          document.saveIncremental(stream);
+        }
+      } else {
+        document.save(temporary.toFile());
       }
       Files.move(temporary, output, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     } catch (IOException | RuntimeException exception) {

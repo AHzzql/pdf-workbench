@@ -1,18 +1,18 @@
 package cn.edu.pdfworkbench.ai;
 
-import cn.edu.pdfworkbench.util.Identifiers;
 import cn.edu.pdfworkbench.ai.AiTypes.Chunk;
 import cn.edu.pdfworkbench.exception.ApiException;
+import cn.edu.pdfworkbench.util.Identifiers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.*;
 import java.nio.charset.StandardCharsets;
-import java.security.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -112,7 +112,7 @@ public class ElasticsearchIndex {
       for (int i = 0; i < chunks.size(); i++) {
         validateVector(vectors.get(i));
         var chunk = chunks.get(i);
-        var key = workspace + ":" + document + ":" + generation + ":" + hash(chunk.id());
+        var key = workspace + ":" + document + ":" + generation + ":" + DigestUtils.sha256Hex(chunk.id());
         lines.append(json.writeValueAsString(Map.of("index", Map.of("_id", key)))).append('\n');
         var value = new LinkedHashMap<String, Object>();
         value.put("workspace_id", workspace); value.put("document_id", document);
@@ -232,11 +232,6 @@ public class ElasticsearchIndex {
       norm += (double) value * value;
     }
     if (norm == 0) throw invalidEmbedding();
-  }
-
-  private String hash(String value) {
-    try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8))); }
-    catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
   }
 
   private static ApiException invalidEmbedding() { return new ApiException(503, "AI_EMBEDDING_INVALID", "嵌入向量格式不正确"); }

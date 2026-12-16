@@ -93,6 +93,19 @@ const sourceInfo = computed(() => {
 });
 const imageIndex = ref(0);
 const organizedPages = ref("");
+// 分开保存选页范围和有顺序的编辑操作，返回同一工具时恢复该工具的草稿。
+const ranges = ref<Record<string, string>>({});
+const pages = computed({
+  get: () =>
+    tool.value === "organize"
+      ? organizedPages.value
+      : (ranges.value[tool.value] ?? ""),
+  set: (value: string) => {
+    if (tool.value === "organize") organizedPages.value = value;
+    else ranges.value[tool.value] = value;
+  },
+});
+const spaceRevision = ref(0);
 const pageEdits = ref<EditablePage[] | null>(null);
 const organizedName = ref("");
 const rotation = ref(0);
@@ -247,8 +260,7 @@ const input = ref<HTMLInputElement | null>(null),
   dragging = ref(false),
   selection = ref<Selection | null>(null),
   mode = ref("extract");
-const form = reactive({
-  pages: "",
+const initialForm = () => ({
   preserveParagraphs: true,
   keyword: "",
   keywordCaseSensitive: false,
@@ -277,10 +289,20 @@ const form = reactive({
   angle: 30,
   opacity: 0.3,
 });
+const form = reactive(initialForm());
 const certificate = ref<File | null>(null),
   trust = ref<File | null>(null),
   watermark = ref<File | null>(null);
 let tableResultPages = "";
+function resetSignature() {
+  certificate.value = null;
+  trust.value = null;
+  form.certificatePassword = "";
+  form.alias = "";
+  form.reason = "";
+  form.location = "";
+  form.confirmRemoval = false;
+}
 watch(tool, () => {
   clear();
   sourceError.value = "";
@@ -288,27 +310,29 @@ watch(tool, () => {
   catalogOpen.value = false;
   selection.value = null;
   mode.value = tool.value === "signatures" ? "verify" : "extract";
-  form.certificatePassword = "";
   form.ownerPassword = "";
   form.userPassword = "";
-  certificate.value = null;
-  trust.value = null;
-  form.confirmRemoval = false;
+  resetSignature();
 });
 watch(mode, () => {
   clear();
   selection.value = null;
+  resetSignature();
 });
 watch(
   chatSpace,
   (space, previous) => {
-    if (!previous) return;
+    if (!previous && !account.user.value) return;
+    // 切换空间时同时销毁子组件中的未提交密码、批注和文件选择器。
+    spaceRevision.value++;
+    Object.assign(form, initialForm());
+    mode.value = tool.value === "signatures" ? "verify" : "extract";
+    toolQuery.value = "";
     pdfs.value = [];
     images.value = [];
     word.value = null;
     imageIndex.value = 0;
-    if (file.value) activatePdf(null);
-    else clear();
+    activatePdf(null);
     watermark.value = null;
     sourceError.value = "";
     openingSaved.value = "";
@@ -318,17 +342,17 @@ watch(
 );
 if (tool.value === "signatures") mode.value = "verify";
 function activatePdf(value: File | null) {
-  if (file.value === value) return;
+  if (value && file.value === value) return;
   select(value);
   selection.value = null;
   previewPage.value = 1;
   organizedPages.value = "";
+  ranges.value = {};
+  tableResultPages = "";
   pageEdits.value = null;
   organizedName.value = "";
   rotation.value = 0;
-  certificate.value = null;
-  trust.value = null;
-  form.certificatePassword = "";
+  resetSignature();
   form.userPassword = "";
   form.ownerPassword = "";
 }
@@ -365,29 +389,28 @@ function addPdfs(files: File[], save = true) {
   if (save) for (const entry of extra) void library.save(entry);
   return true;
 }
-async function restorePdf(value: File) {
-  const space = chatSpace.value;
+async function restorePdf(value: File, current: () => boolean) {
   if (imageTool.value || wordTool.value) await router.push("/text");
-  if (space !== chatSpace.value) return;
+  if (!current() || imageTool.value || wordTool.value) return false;
   sourceError.value = "";
-  addPdfs([value], false);
+  return addPdfs([value], false);
 }
 async function openSaved(entry: LibraryPdf) {
   if (openingSaved.value || (busy.value && queueTool.value)) return;
-  const space = chatSpace.value;
+  const revision = spaceRevision.value;
   openingSaved.value = entry.id;
   sourceError.value = "";
   try {
     const saved = await library.open(entry);
-    if (space !== chatSpace.value) return;
+    if (revision !== spaceRevision.value) return;
     library.remember(saved, entry.id);
     if (addPdfs([saved], false)) mobilePane.value = "canvas";
   } catch (cause) {
-    if (space === chatSpace.value)
+    if (revision === spaceRevision.value)
       sourceError.value =
         cause instanceof Error ? cause.message : "无法打开已保存的 PDF";
   } finally {
-    if (space === chatSpace.value) openingSaved.value = "";
+    if (revision === spaceRevision.value) openingSaved.value = "";
   }
 }
 function deleteSaved(entry: LibraryPdf) {
@@ -455,7 +478,9 @@ const action = computed(() =>
 );
 async function submit() {
   if (!file.value || busy.value) return;
-  const fields: Record<string, Field> = { pages: form.pages };
+  const fields: Record<string, Field> = {};
+  if (["text", "tables", "watermark"].includes(tool.value))
+    fields.pages = pages.value;
   let endpoint = tool.value;
   if (tool.value === "text") {
     if (mode.value !== "extract") {
@@ -471,7 +496,7 @@ async function submit() {
         : form.flags;
     } else fields.preserveParagraphs = form.preserveParagraphs;
   }
-  if (tool.value === "tables") tableResultPages = form.pages;
+  if (tool.value === "tables") tableResultPages = pages.value;
   if (tool.value === "images") fields.format = form.format;
   if (tool.value === "encrypt")
     Object.assign(fields, {
@@ -484,15 +509,21 @@ async function submit() {
     });
   if (tool.value === "signatures") {
     endpoint = `signatures/${mode.value}`;
-    Object.assign(fields, {
-      certificate: certificate.value,
-      certificatePassword: form.certificatePassword,
-      alias: form.alias,
-      reason: form.reason,
-      location: form.location,
-      trustCertificates: trust.value,
-      confirmRemoval: form.confirmRemoval,
-    });
+    // 只允许当前操作需要的字段进入请求，空的可选参数不上传。
+    fields.password = password.value || null;
+    if (mode.value === "sign") {
+      if (!certificate.value) return;
+      fields.certificate = certificate.value;
+      fields.certificatePassword = form.certificatePassword;
+      fields.alias = form.alias || null;
+      fields.reason = form.reason || null;
+      fields.location = form.location || null;
+    } else if (mode.value === "verify") {
+      fields.trustCertificates = trust.value;
+    } else if (mode.value === "remove" && form.confirmRemoval) {
+      fields.password = null;
+      fields.confirmRemoval = true;
+    } else return;
   }
   if (tool.value === "watermark")
     Object.assign(fields, {
@@ -514,7 +545,7 @@ function csv(index: number) {
   void execute("tables/csv", { pages: tableResultPages, tableIndex: index });
 }
 async function openResult() {
-  const space = chatSpace.value;
+  const revision = spaceRevision.value;
   const artifact = download.value;
   if (!artifact?.name.endsWith(".pdf")) return;
   if (pdfs.value.length >= maxSourceFiles) {
@@ -533,7 +564,7 @@ async function openResult() {
     },
   );
   if (tool.value !== "text") await router.push("/text");
-  if (space !== chatSpace.value) return;
+  if (revision !== spaceRevision.value) return;
   sourceError.value = "";
   if (addPdfs([resultFile])) mobilePane.value = "canvas";
 }
@@ -964,7 +995,7 @@ async function openResult() {
         />
         <div v-show="!catalogOpen" class="tool-details">
           <p class="active-hint">{{ active.hint }}</p>
-          <div class="operation-panel">
+          <div :key="spaceRevision" class="operation-panel">
             <div v-if="error" class="error-banner" role="alert">
               {{ error }}
             </div>
@@ -973,7 +1004,7 @@ async function openResult() {
               :key="tool"
               ref="opsPanel"
               v-model:password="password"
-              v-model:pages="organizedPages"
+              v-model:pages="pages"
               v-model:rotation="rotation"
               v-model:sources="workingFiles"
               :tool="tool"
@@ -994,7 +1025,7 @@ async function openResult() {
                   v-if="['text', 'tables', 'watermark'].includes(tool)"
                   class="field"
                   >页码范围<input
-                    v-model="form.pages"
+                    v-model="pages"
                     placeholder="全部页，例如 1,3-5"
                 /></label>
                 <template v-if="tool === 'text'"
@@ -1345,8 +1376,8 @@ async function openResult() {
     ref="assistant"
     :file="file"
     :password="password"
+    :restore-file="restorePdf"
     @locate="locate"
-    @restore="restorePdf"
     @password="password = $event"
   />
 </template>

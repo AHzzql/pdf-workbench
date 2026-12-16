@@ -2,8 +2,7 @@ package cn.edu.pdfworkbench.tasks;
 
 import cn.edu.pdfworkbench.util.Identifiers;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.security.*;
-import java.util.HexFormat;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
@@ -18,9 +17,7 @@ public class TaskDeadLetters {
   public void archive(byte[] body) {
     if(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive())
       throw new IllegalStateException("Dead letter acknowledgement requires a committed archive");
-    String fingerprint;
-    try {fingerprint=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(body));}
-    catch(NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+    String fingerprint = DigestUtils.sha256Hex(body);
     String task=null;Long version=null;
     try {
       if(body.length>256)throw new IllegalArgumentException();

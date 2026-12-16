@@ -3,12 +3,14 @@ package cn.edu.pdfworkbench.ai;
 import static cn.edu.pdfworkbench.ai.AiTypes.*;
 
 import cn.edu.pdfworkbench.exception.ApiException;
+import cn.edu.pdfworkbench.storage.DocumentStorage;
 import cn.edu.pdfworkbench.util.Identifiers;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -17,56 +19,47 @@ public class AiRepository {
   private final AiSettings settings;
   private final ObjectMapper json;
   private final JdbcTemplate database;
-  private final cn.edu.pdfworkbench.storage.DocumentStorage files;
+  private final DocumentStorage files;
   private final org.springframework.transaction.support.TransactionTemplate transactions;
-  private final ThreadLocal<String> owner = new ThreadLocal<>();
-  private final ThreadLocal<java.util.function.BooleanSupplier> access =
-      ThreadLocal.withInitial(() -> () -> true);
+  // 空间与访问校验必须成对切换，嵌套任务退出时一起恢复。
+  private record Workspace(String owner, BooleanSupplier access) {}
+  private final ThreadLocal<Workspace> workspace = new ThreadLocal<>();
 
   public String owner() {
-    var value = owner.get();
-    if (value == null) throw new ApiException(503, "CHAT_SPACE_REQUIRED", "聊天空间未初始化");
-    return value;
+    var current = workspace.get();
+    if (current == null) throw new ApiException(503, "CHAT_SPACE_REQUIRED", "聊天空间未初始化");
+    return current.owner();
   }
 
-  public java.util.function.BooleanSupplier access() {
-    return access.get();
+  public BooleanSupplier access() {
+    var current = workspace.get();
+    return current == null ? () -> true : current.access();
   }
 
   public Path root() {
     return settings.root().resolve("users").resolve(owner());
   }
 
-  public Scope scope(String value, java.util.function.BooleanSupplier guard) {
+  public Scope scope(String value, BooleanSupplier guard) {
     Identifiers.requireUuid(value);
-    var scope = new Scope(owner.get(), access());
-    owner.set(value);
-    access.set(guard);
-    return scope;
+    return new Scope(new Workspace(value, guard));
   }
 
   public final class Scope implements AutoCloseable {
-    private final String previous;
-    private final java.util.function.BooleanSupplier guard;
+    private final Workspace previous = workspace.get();
 
-    private Scope(String previous, java.util.function.BooleanSupplier guard) {
-      this.previous = previous;
-      this.guard = guard;
+    private Scope(Workspace current) {
+      workspace.set(current);
     }
 
-    public void close() {
-      if (previous == null) {
-        owner.remove();
-        access.remove();
-      } else {
-        owner.set(previous);
-        access.set(guard);
-      }
+    @Override public void close() {
+      if (previous == null) workspace.remove();
+      else workspace.set(previous);
     }
   }
 
   public AiRepository(AiSettings settings, ObjectMapper json, JdbcTemplate database,
-      cn.edu.pdfworkbench.storage.DocumentStorage files) {
+      DocumentStorage files) {
     this.settings = settings;
     this.json = json;
     this.database = database;
@@ -118,10 +111,7 @@ public class AiRepository {
             "INSERT INTO ai_conversations(workspace_id,id,doc_id,updated,payload)"
                 + " VALUES(?::uuid,?::uuid,?::uuid,?,?::jsonb) ON CONFLICT(workspace_id,id)"
                 + " DO UPDATE SET doc_id=excluded.doc_id,updated=excluded.updated,payload=excluded.payload",
-            owner(), value.id(),
-            value.documentId(),
-            value.updatedAt(),
-            write(value));
+            owner(), value.id(), value.documentId(), value.updatedAt(), write(value));
   }
 
   public void save(Message value) {
@@ -129,38 +119,24 @@ public class AiRepository {
             "INSERT INTO ai_messages(workspace_id,id,conversation_id,created,payload)"
                 + " VALUES(?::uuid,?::uuid,?::uuid,?,?::jsonb) ON CONFLICT(workspace_id,id)"
                 + " DO UPDATE SET conversation_id=excluded.conversation_id,created=excluded.created,payload=excluded.payload",
-            owner(), value.id(),
-            value.conversationId(),
-            value.createdAt(),
-            write(value));
+            owner(), value.id(), value.conversationId(), value.createdAt(), write(value));
   }
 
   public Document document(String id) {
-    Identifiers.requireUuid(id);
-    return one(
-        database.query(
-                "SELECT payload FROM ai_documents WHERE workspace_id=?::uuid AND id=?::uuid",
-                (r, n) -> read(r.getString(1), Document.class),
-                owner(), id));
+    return byId(id, Document.class, "SELECT payload FROM ai_documents WHERE workspace_id=?::uuid AND id=?::uuid");
   }
 
   public Conversation conversation(String id) {
-    Identifiers.requireUuid(id);
-    return one(
-        database.query(
-                "SELECT payload FROM ai_conversations WHERE workspace_id=?::uuid AND id=?::uuid",
-                (r, n) -> read(r.getString(1), Conversation.class),
-                owner(), id));
+    return byId(id, Conversation.class, "SELECT payload FROM ai_conversations WHERE workspace_id=?::uuid AND id=?::uuid");
   }
 
   public Message message(String id) {
-    if (id == null || !id.matches("[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"))
-      throw new ApiException(400, "INVALID_ID", "标识格式不正确");
-    return one(
-        database.query(
-                "SELECT payload FROM ai_messages WHERE workspace_id=?::uuid AND id=?::uuid",
-                (r, n) -> read(r.getString(1), Message.class),
-                owner(), id));
+    return byId(id, Message.class, "SELECT payload FROM ai_messages WHERE workspace_id=?::uuid AND id=?::uuid");
+  }
+
+  private <T> T byId(String id, Class<T> type, String sql) {
+    Identifiers.requireUuid(id);
+    return one(database.query(sql, (row, n) -> read(row.getString(1), type), owner(), id));
   }
 
   private <T> T one(List<T> values) {
@@ -175,6 +151,13 @@ public class AiRepository {
   }
 
   public List<LibraryPdf> library() {
+    return libraryFiles().stream().map(LibraryFile::entry).toList();
+  }
+
+  // 摘要仅供当前空间内的保存操作判重，不通过列表接口暴露。
+  record LibraryFile(LibraryPdf entry, String hash) {}
+
+  List<LibraryFile> libraryFiles() {
     requireAccess();
     return database.query(
         "SELECT d.payload, f.pdf_bytes FROM ai_documents d JOIN document_files f"
@@ -183,7 +166,8 @@ public class AiRepository {
             + " ORDER BY (d.payload->>'createdAt')::bigint DESC,d.id",
         (row, n) -> {
           var doc = read(row.getString(1), Document.class);
-          return new LibraryPdf(doc.id(), doc.name(), row.getLong(2), doc.createdAt());
+          return new LibraryFile(
+              new LibraryPdf(doc.id(), doc.name(), row.getLong(2), doc.createdAt()), doc.hash());
         }, owner());
   }
 
@@ -205,19 +189,10 @@ public class AiRepository {
     requireAccess();
     Files.createDirectories(root());
     var temp = Files.createTempFile(root(), "content-", ".tmp");
-    cn.edu.pdfworkbench.storage.DocumentStorage.Manifest manifest = null;
     try {
       json.writeValue(temp.toFile(), value);
-      manifest = files.stage(owner(),document.id(),document.hash(),pdf,temp);
-      files.upload(manifest,pdf,temp);
-      requireAccess();
-      files.publish(manifest,()->{ requireAccess(); save(document); });
-    } catch (IOException | RuntimeException e) {
-      if (manifest!=null) {
-        try { files.abandon(manifest); }
-        catch (RuntimeException cleanup) { e.addSuppressed(cleanup); }
-      }
-      throw e;
+      var manifest = files.stage(owner(), document.id(), document.hash(), pdf, temp);
+      files.uploadAndPublish(manifest, pdf, temp, this::requireAccess, () -> save(document));
     } finally { Files.deleteIfExists(temp); }
   }
 
@@ -257,8 +232,21 @@ public class AiRepository {
   }
 
   public void deleteConversation(String id) {
-    conversation(id);
-    database.update("DELETE FROM ai_conversations WHERE workspace_id=?::uuid AND id=?::uuid", owner(), id);
+    Identifiers.requireUuid(id);
+    if (database.update("DELETE FROM ai_conversations WHERE workspace_id=?::uuid AND id=?::uuid", owner(), id) == 0)
+      throw new ApiException(404, "NOT_FOUND", "记录不存在或已删除");
+  }
+
+  boolean hasMessages(String id) {
+    return Boolean.TRUE.equals(database.queryForObject(
+        "SELECT EXISTS(SELECT 1 FROM ai_messages WHERE workspace_id=?::uuid AND conversation_id=?::uuid)",
+        Boolean.class, owner(), id));
+  }
+
+  boolean hasConversations(String documentId) {
+    return Boolean.TRUE.equals(database.queryForObject(
+        "SELECT EXISTS(SELECT 1 FROM ai_conversations WHERE workspace_id=?::uuid AND doc_id=?::uuid)",
+        Boolean.class, owner(), documentId));
   }
 
   public String indexGeneration(String id) {
@@ -303,17 +291,14 @@ public class AiRepository {
   }
 
   private Document lockDocument(String id) {
-    Identifiers.requireUuid(id);
-    return one(database.query(
-        "SELECT payload FROM ai_documents WHERE workspace_id=?::uuid AND id=?::uuid FOR UPDATE",
-        (row, n) -> read(row.getString(1), Document.class), owner(), id));
+    return byId(id, Document.class,
+        "SELECT payload FROM ai_documents WHERE workspace_id=?::uuid AND id=?::uuid FOR UPDATE");
   }
 
   public Conversation createConversation(Conversation value) {
     return transactions.execute(status -> {
       var document = lockDocument(value.documentId());
-      if (document.status().equals("DELETING"))
-        throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
+      document.requireReadable();
       if (LIBRARY_VERSION.equals(document.version()))
         throw new ApiException(422, "READING_NOT_PREPARED", "请先将 PDF 载入智能助手");
       save(value);
@@ -324,8 +309,7 @@ public class AiRepository {
   public void markDeleting(String id) {
     transactions.executeWithoutResult(status -> {
       lockDocument(id);
-      if (database.queryForObject("SELECT COUNT(*) FROM ai_conversations WHERE workspace_id=?::uuid AND doc_id=?::uuid",
-          Integer.class, owner(), id) != 0) throw new ApiException(409, "DOCUMENT_IN_USE", "文档仍有关联会话");
+      if (hasConversations(id)) throw new ApiException(409, "DOCUMENT_IN_USE", "文档仍有关联会话");
       database.update(
           "UPDATE ai_documents SET index_build_token=NULL,index_lease_until=NULL,"
               + " payload=jsonb_set(payload,'{status}','\"DELETING\"') WHERE workspace_id=?::uuid AND id=?::uuid",

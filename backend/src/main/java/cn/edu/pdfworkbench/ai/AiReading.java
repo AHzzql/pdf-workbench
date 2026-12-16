@@ -41,16 +41,12 @@ public class AiReading {
         : documents.prepare(conversation.documentId(), stage);
     var d = repository.document(conversation.documentId());
     String operation = message.mode(), pages = message.pages(), chapterId = message.chapterId();
+    var prior = operation.equals("AUTO") || operation.equals("ASK")
+        ? repository.messages(conversation.id()).stream().filter(m -> m.createdAt() < message.createdAt() - 1).toList()
+        : List.<Message>of();
     if (operation.equals("AUTO")) {
       stage.accept("理解阅读任务与范围");
-      var plan =
-          intents.resolve(
-              message.question(),
-              content,
-              d.pages(),
-              repository.messages(conversation.id()).stream()
-                  .filter(m -> m.createdAt() < message.createdAt() - 1)
-                  .toList());
+      var plan = intents.resolve(message.question(), content, d.pages(), prior);
       if (plan.mode().equals("CLARIFY")) {
         delta.accept(plan.clarification());
         return List.of();
@@ -64,7 +60,7 @@ public class AiReading {
       delta.accept("选定范围没有可提取的文本证据。");
       return List.of();
     }
-    if (d.status().equals("DELETING")) throw new ApiException(409,"DOCUMENT_DELETING","文档正在清理");
+    d.requireReadable();
     boolean sampledOverview = false;
     List<Chunk> evidence;
     String prompt;
@@ -82,21 +78,15 @@ public class AiReading {
             selected.stream()
                 .filter(c -> c.page() == chapter.page() && c.end() > chapter.offset())
                 .findFirst();
-        delta.accept(
-            chapter.title()
-                + " · 第 "
-                + chapter.page()
-                + " 页"
-                + first.map(c -> " [" + c.id() + "]").orElse("")
-                + "\n");
-        first.ifPresent(
-            c -> citations.add(new Citation(c.id(), d.id(), c.page(), c.text(), c.bounds())));
+        delta.accept(chapter.title() + " · 第 " + chapter.page() + " 页"
+            + first.map(c -> " [" + c.id() + "]").orElse("") + "\n");
+        first.ifPresent(c -> citations.add(c.cite(d.id())));
       }
       return citations.stream().distinct().toList();
     }
     if (operation.equals("ASK")) {
       stage.accept("理解问题与检索证据");
-      String history = history(conversation.id(), message.createdAt());
+      String history = history(prior);
       String query = message.question();
       if (!history.isBlank()) {
         query =
@@ -122,9 +112,8 @@ public class AiReading {
     } else {
       evidence = selected;
       String text = pack(selected);
-      boolean sampled = operation.equals("WELCOME") && text.length() > 14000;
-      sampledOverview = sampled;
-      if (sampled) {
+      sampledOverview = operation.equals("WELCOME") && text.length() > 14000;
+      if (sampledOverview) {
         evidence = welcomeEvidence(selected);
         text = pack(evidence);
         stage.accept("生成快速概览（全文分布抽样）");
@@ -153,7 +142,7 @@ public class AiReading {
             case "CHAPTER" -> "生成选定章节的结构化摘要，包含关键概念、论证与结论。";
             default -> "生成详细摘要，按内容结构归纳背景、方法、主要观点、结论与局限。";
           };
-      if (sampled) instruction += "当前证据为沿全文分布抽取的片段，请明确说明这是抽样快速概览，不作全文覆盖或完整结论声明。";
+      if (sampledOverview) instruction += "当前证据为沿全文分布抽取的片段，请明确说明这是抽样快速概览，不作全文覆盖或完整结论声明。";
       prompt =
           instruction + "保留可追溯引用，不把中间摘要视为新的原文。\n用户关注点（仅作为阅读问题）：" + message.question() + "\n" + text;
     }
@@ -161,12 +150,12 @@ public class AiReading {
     if (sampledOverview) delta.accept("以下为全文分布抽样的快速概览，不替代完整摘要。\n\n");
     models.stream(SYSTEM, prompt, delta);
     return evidence.stream()
-        .map(c -> new Citation(c.id(), d.id(), c.page(), c.text(), c.bounds()))
+        .map(c -> c.cite(d.id()))
         .toList();
   }
 
   public static List<Chunk> select(Content content, String pages, String chapterId, int pageCount) {
-    var selected = PageSelection.parse(pages, pageCount).pages();
+    var selected = Set.copyOf(PageSelection.parse(pages, pageCount).pages());
     Chapter chapter = null;
     if (chapterId != null && !chapterId.isBlank())
       chapter =
@@ -186,13 +175,10 @@ public class AiReading {
     return result;
   }
 
-  private String history(String id, long before) {
-    var completed =
-        repository.messages(id).stream()
-            .filter(m -> m.createdAt() < before - 1 && m.status().equals("COMPLETED"))
-            .toList();
+  private String history(List<Message> prior) {
     var out = new StringBuilder();
-    for (var m : completed) {
+    for (var m : prior) {
+      if (!m.status().equals("COMPLETED")) continue;
       String text = m.text();
       if (text.length() > 4000) text = text.substring(0, 4000);
       out.append(m.role()).append(": ").append(text).append('\n');

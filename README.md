@@ -47,7 +47,6 @@ Get the **Windows x64 installer** from [Releases](https://github.com/AHzzql/pdf-
 
 - **Backend:** Java 25 and Maven. Apache PDFBox handles PDF operations; Stirling Office Convert rebuilds editable DOCX text and tables and retains images. LibreOffice Writer handles Word-to-PDF in the full Docker image.
 - **Workbench:** Vue, TypeScript, and PDF.js. Docker and Windows packages build this frontend.
-- **PRESS:** a separate [React frontend](frontend-v2/README.md) with its own build and dev server; not included in the stable desktop release.
 - **Desktop:** Electron with packaged workbench assets, using the same application APIs as the web frontend.
 
 Paperwork's own code is [Apache-2.0](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) for fonts, libraries, and runtimes.

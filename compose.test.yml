@@ -1,0 +1,4 @@
+services:
+  objects:
+    # Publish the inherited loopback port for Maven running on the host.
+    networks: [default, object-storage]

@@ -42,47 +42,17 @@ public class AiIntent {
         """;
     try {
       var previous =
-          history.stream()
-              .filter(m -> m.role().equals("user"))
-              .skip(Math.max(0, history.stream().filter(m -> m.role().equals("user")).count() - 6))
-              .map(
-                  m ->
-                      Map.of(
-                          "question",
-                          m.question(),
-                          "pages",
-                          Objects.toString(m.pages(), ""),
-                          "chapterId",
-                          Objects.toString(m.chapterId(), "")))
+          history.reversed().stream().filter(m -> m.role().equals("user")).limit(6)
+              .toList().reversed().stream()
+              .map(m -> Map.of("question", m.question(), "pages", Objects.toString(m.pages(), ""),
+                  "chapterId", Objects.toString(m.chapterId(), "")))
               .toList();
-      var chapters =
-          content.chapters().stream()
-              .limit(100)
-              .map(
-                  c ->
-                      Map.of(
-                          "id",
-                          c.id(),
-                          "title",
-                          c.title().substring(0, Math.min(160, c.title().length())),
-                          "page",
-                          c.page(),
-                          "endPage",
-                          c.endPage()))
-              .toList();
-      String response =
-          models.complete(
-              system,
-              json.writeValueAsString(
-                  Map.of(
-                      "pageCount",
-                      pageCount,
-                      "chapters",
-                      chapters,
-                      "history",
-                      previous,
-                      "question",
-                      question)));
+      var chapters = content.chapters().stream().limit(100)
+          .map(c -> Map.of("id", c.id(), "title", c.title().substring(0, Math.min(160, c.title().length())),
+              "page", c.page(), "endPage", c.endPage()))
+          .toList();
+      String response = models.complete(system, json.writeValueAsString(Map.of(
+          "pageCount", pageCount, "chapters", chapters, "history", previous, "question", question)));
       if (response == null || response.length() > 4000) throw invalid();
       String raw =
           response.strip().replaceFirst("^```(?:json)?\\s*", "").replaceFirst("\\s*```$", "");

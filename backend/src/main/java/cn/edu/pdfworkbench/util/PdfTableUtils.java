@@ -11,6 +11,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import org.apache.pdfbox.pdmodel.PDDocument;
 
 /** 水平、垂直边框构成的简单规则表格。 */
 public final class PdfTableUtils {
@@ -28,6 +29,18 @@ public final class PdfTableUtils {
    */
   public static List<TableData> extract(Path input, String password, TableOptions options)
       throws IOException {
+    validate(options);
+    try (var document = PdfFiles.open(input, password)) {
+      return tables(document, options);
+    }
+  }
+
+  public static List<TableData> extract(PDDocument document, TableOptions options) throws IOException {
+    validate(options);
+    return tables(document, options);
+  }
+
+  private static void validate(TableOptions options) {
     if (options == null) throw new IllegalArgumentException("表格选项不能为空");
     Rect region = options.region();
     if (region != null
@@ -39,44 +52,35 @@ public final class PdfTableUtils {
             || region.height() <= 0)) {
       throw new IllegalArgumentException("表格区域非法");
     }
+  }
+
+  private static List<TableData> tables(PDDocument document, TableOptions options) throws IOException {
+    PdfFiles.requireExtraction(document);
+    var region = options.region();
     List<TableData> tables = new ArrayList<>();
-    try (var document = PdfFiles.openForExtraction(input, password)) {
-      for (int page : PageSelection.parse(options.pages(), document.getNumberOfPages()).pages()) {
-        var source = document.getPage(page - 1);
-        var collector = new GridCollector(source);
-        collector.processPage(source);
-        var textCollector = new TextCollector(source);
-        textCollector.setStartPage(page);
-        textCollector.setEndPage(page);
-        textCollector.getText(document);
-        var spans = textCollector.result(page, false).spans();
-        for (var group : components(collector.segments())) {
-          var xs = axes(group, false);
-          var ys = axes(group, true);
-          if (xs.size() < 2 || ys.size() < 2 || (xs.size() == 2 && ys.size() == 2) || !isGrid(group, xs, ys)) continue;
-          var bounds =
-              new Rect(
-                  xs.getFirst(),
-                  ys.getFirst(),
-                  xs.getLast() - xs.getFirst(),
-                  ys.getLast() - ys.getFirst());
-          if (region != null && !contains(region, bounds)) continue;
-          List<List<String>> rows = new ArrayList<>();
-          for (int row = ys.size() - 2; row >= 0; row--) {
-            List<String> cells = new ArrayList<>();
-            for (int col = 0; col < xs.size() - 1; col++) {
-              var cell =
-                  new Rect(
-                      xs.get(col),
-                      ys.get(row),
-                      xs.get(col + 1) - xs.get(col),
-                      ys.get(row + 1) - ys.get(row));
-              cells.add(cellText(spans, cell));
-            }
-            rows.add(cells);
+    for (int page : PageSelection.parse(options.pages(), document.getNumberOfPages()).pages()) {
+      var source = document.getPage(page - 1);
+      var collector = new GridCollector(source);
+      collector.processPage(source);
+      var spans = TextCollector.collect(document, page, false).spans();
+      for (var group : components(collector.segments())) {
+        var xs = axes(group, false);
+        var ys = axes(group, true);
+        if (xs.size() < 2 || ys.size() < 2 || (xs.size() == 2 && ys.size() == 2) || !isGrid(group, xs, ys)) continue;
+        var bounds = new Rect(xs.getFirst(), ys.getFirst(),
+            xs.getLast() - xs.getFirst(), ys.getLast() - ys.getFirst());
+        if (region != null && !contains(region, bounds)) continue;
+        List<List<String>> rows = new ArrayList<>();
+        for (int row = ys.size() - 2; row >= 0; row--) {
+          List<String> cells = new ArrayList<>();
+          for (int col = 0; col < xs.size() - 1; col++) {
+            float x = xs.get(col), y = ys.get(row);
+            var cell = new Rect(x, y, xs.get(col + 1) - x, ys.get(row + 1) - y);
+            cells.add(cellText(spans, cell));
           }
-          tables.add(new TableData(page, bounds, rows));
+          rows.add(cells);
         }
+        tables.add(new TableData(page, bounds, rows));
       }
     }
     tables.sort(

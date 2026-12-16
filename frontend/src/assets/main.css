@@ -144,11 +144,6 @@ fieldset {
   justify-content: space-between;
   margin-bottom: 23px;
 }
-.step-number {
-  font-size: 10px;
-  color: #a2acbc;
-  letter-spacing: 0.1em;
-}
 .field {
   display: block;
   font-size: 12px;

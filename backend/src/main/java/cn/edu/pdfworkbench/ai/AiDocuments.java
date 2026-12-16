@@ -3,17 +3,17 @@ package cn.edu.pdfworkbench.ai;
 import static cn.edu.pdfworkbench.ai.AiTypes.*;
 
 import cn.edu.pdfworkbench.exception.ApiException;
-import cn.edu.pdfworkbench.tasks.TaskStore;
 import cn.edu.pdfworkbench.pdf.PdfExecutor;
+import cn.edu.pdfworkbench.tasks.TaskStore;
+import cn.edu.pdfworkbench.util.PdfFiles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import org.apache.commons.codec.digest.DigestUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -37,8 +37,7 @@ public class AiDocuments {
   }
 
   public synchronized Document register(MultipartFile file, String password) throws Exception {
-    if (file.isEmpty() || file.getSize() > 50L * 1024 * 1024)
-      throw new ApiException(413, "FILE_TOO_LARGE", "PDF 文件必须为 1 字节至 50 MiB");
+    validateSize(file);
     var known = repository.documents();
     return executor.execute(file, password, "READING", null, Map.of(), (temp, output, result) -> {
       String id = UUID.randomUUID().toString();
@@ -49,37 +48,30 @@ public class AiDocuments {
             && d.version().equals(settings.indexVersion())
             && !d.status().equals("DELETING")
             && repository.filesReady(d.id())) return d;
-      var document =
-          new Document(
-              id,
-              fileName(file),
-              hash,
-              settings.indexVersion(),
-              parsed.pages(),
-              parsed.encrypted(),
-              "PARSED",
-              "",
-              System.currentTimeMillis());
+      var document = new Document(id, fileName(file), hash, settings.indexVersion(), parsed.pages(),
+          parsed.encrypted(), "PARSED", "", System.currentTimeMillis());
       repository.publishDocument(document,temp,parsed.content());
       return document;
     });
   }
 
   public synchronized LibraryPdf saveToLibrary(MultipartFile file) throws IOException {
-    if (file.isEmpty() || file.getSize() > 50L * 1024 * 1024)
-      throw new ApiException(413, "FILE_TOO_LARGE", "PDF 文件必须为 1 字节至 50 MiB");
-    if (repository.library().size() >= 20)
-      throw new ApiException(409, "LIBRARY_FULL", "文件库最多保存 20 份 PDF，请先删除不需要的文件");
+    validateSize(file);
+    var existing = repository.libraryFiles();
     var name = fileName(file);
     var temp = Files.createTempFile("library-pdf-", ".pdf");
     try {
       file.transferTo(temp);
-      try (var input = Files.newInputStream(temp)) {
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf")
-            || !Arrays.equals(input.readNBytes(5), "%PDF-".getBytes(StandardCharsets.US_ASCII)))
-          throw new ApiException(415, "UNSUPPORTED_FORMAT", "请选择有效的 PDF 文件");
+      if (!name.toLowerCase(Locale.ROOT).endsWith(".pdf") || !PdfFiles.hasHeader(temp))
+        throw new ApiException(415, "UNSUPPORTED_FORMAT", "请选择有效的 PDF 文件");
+      // 同名且内容完全相同时复用记录，满额后的重试也无需额外名额。
+      var hash = sha256(temp);
+      for (var saved : existing) {
+        if (saved.entry().name().equals(name) && hash.equals(saved.hash())) return saved.entry();
       }
-      var document = new Document(UUID.randomUUID().toString(), name, sha256(temp),
+      if (existing.size() >= 20)
+        throw new ApiException(409, "LIBRARY_FULL", "文件库最多保存 20 份 PDF，请先删除不需要的文件");
+      var document = new Document(UUID.randomUUID().toString(), name, hash,
           LIBRARY_VERSION, 0, false, "LIBRARY", "", System.currentTimeMillis());
       repository.publishDocument(document, temp, new Content(List.of(), List.of()));
       return new LibraryPdf(document.id(), name, file.getSize(), document.createdAt());
@@ -94,23 +86,22 @@ public class AiDocuments {
     return name.length() > 160 ? name.substring(name.length() - 160) : name;
   }
 
+  private static void validateSize(MultipartFile file) {
+    if (file.isEmpty() || file.getSize() > 50L * 1024 * 1024)
+      throw new ApiException(413, "FILE_TOO_LARGE", "PDF 文件必须为 1 字节至 50 MiB");
+  }
+
   private static String sha256(Path path) throws IOException {
-    MessageDigest digest;
-    try { digest = MessageDigest.getInstance("SHA-256"); }
-    catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
     try (var input = Files.newInputStream(path)) {
-      byte[] bytes = new byte[8192];
-      for (int n; (n = input.read(bytes)) != -1;) digest.update(bytes, 0, n);
+      return DigestUtils.sha256Hex(input);
     }
-    return HexFormat.of().formatHex(digest.digest());
   }
 
   public Content prepare(String id, Consumer<String> progress) throws Exception {
     var lock = locks.computeIfAbsent(id, k -> new ReentrantLock());
     lock.lockInterruptibly();
     try {
-      var d = repository.document(id);
-      if (d.status().equals("DELETING")) throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
+      repository.document(id).requireReadable();
       var content = repository.content(id);
       if (!retrieval.ready(id, content.chunks().size())) {
         progress.accept("等待检索索引");
@@ -130,15 +121,13 @@ public class AiDocuments {
     }
   }
 
-  public synchronized Conversation createConversation(String id) {
-    var d = repository.document(id);
-    if (d.status().equals("DELETING")) throw new ApiException(409, "DOCUMENT_DELETING", "文档正在清理");
+  public Conversation createConversation(String id) {
+    // 仓储在同一事务中锁定文档并校验其状态，无需先在实例锁内再查一次。
     long now = System.currentTimeMillis();
-    var c = new Conversation(UUID.randomUUID().toString(), id, "新对话", now, now);
-    return repository.createConversation(c);
+    return repository.createConversation(new Conversation(UUID.randomUUID().toString(), id, "新对话", now, now));
   }
 
-  public void delete(String id) throws IOException {
+  public void delete(String id) {
     tasks.submission(() -> {
       tasks.cancelDocument(repository.owner(), id);
       repository.markDeleting(id);
@@ -163,15 +152,13 @@ public class AiDocuments {
     Files.deleteIfExists(repository.legacyContentPath(id));
   }
 
-  public void deleteConversation(String id, boolean cleanDocument) throws IOException {
+  public void deleteConversation(String id, boolean cleanDocument) {
     tasks.submission(() -> {
       var conversation = repository.conversation(id);
       if (tasks.busy(repository.owner(), id)) throw new ApiException(409, "RUN_ACTIVE", "请先停止当前会话的生成");
       repository.deleteConversation(id);
-      if (cleanDocument && repository.conversations().stream().noneMatch(c -> c.documentId().equals(conversation.documentId()))) {
-        try { delete(conversation.documentId()); }
-        catch (IOException e) { throw new java.io.UncheckedIOException(e); }
-      }
+      if (cleanDocument && !repository.hasConversations(conversation.documentId()))
+        delete(conversation.documentId());
       return null;
     });
   }

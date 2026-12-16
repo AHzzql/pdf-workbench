@@ -2,6 +2,7 @@ package cn.edu.pdfworkbench.util;
 
 import cn.edu.pdfworkbench.model.DocumentInfo;
 import cn.edu.pdfworkbench.model.Rect;
+import cn.edu.pdfworkbench.model.TextResult.PageText;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
 import java.io.IOException;
@@ -31,17 +32,8 @@ import org.xml.sax.helpers.DefaultHandler;
 
 /** 读取书签、Info/XMP 元数据以及注释批注。 */
 public final class PdfInfoUtils {
-  private static final Set<String> STANDARD_KEYS =
-      Set.of(
-          "Title",
-          "Author",
-          "Subject",
-          "Keywords",
-          "Creator",
-          "Producer",
-          "CreationDate",
-          "ModDate",
-          "Trapped");
+  private static final Set<String> STANDARD_KEYS = Set.of("Title", "Author", "Subject", "Keywords",
+      "Creator", "Producer", "CreationDate", "ModDate", "Trapped");
 
   private PdfInfoUtils() {}
 
@@ -55,69 +47,68 @@ public final class PdfInfoUtils {
    * @throws IllegalArgumentException 输入路径不存在
    */
   public static DocumentInfo read(Path input, String password) throws IOException {
-    try (var document = PdfFiles.openForExtraction(input, password)) {
-      var standard = new LinkedHashMap<String, String>();
-      var custom = new LinkedHashMap<String, String>();
-      var information = document.getDocumentInformation();
-      for (String key : information.getMetadataKeys()) {
-        String value = information.getCustomMetadataValue(key);
-        if (value != null) (STANDARD_KEYS.contains(key) ? standard : custom).put(key, value);
-      }
-      List<String> diagnostics = new ArrayList<>();
-      var outline = document.getDocumentCatalog().getDocumentOutline();
-      Set<COSDictionary> visited = Collections.newSetFromMap(new IdentityHashMap<>());
-      var bookmarks =
-          outline == null
-              ? List.<DocumentInfo.Bookmark>of()
-              : bookmarks(document, outline.getFirstChild(), visited, diagnostics, 0);
-      List<DocumentInfo.AnnotationData> annotations = new ArrayList<>();
-      int number = 0;
-      for (var page : document.getPages()) {
-        number++;
-        cn.edu.pdfworkbench.model.TextResult.PageText pageText = null;
-        for (var annotation : page.getAnnotations()) {
-          var box = annotation.getRectangle();
-          Rect bounds =
-              box == null
-                  ? null
-                  : new Rect(
-                      box.getLowerLeftX(), box.getLowerLeftY(), box.getWidth(), box.getHeight());
-          List<Float> quadPoints = new ArrayList<>();
-          if (annotation instanceof PDAnnotationTextMarkup markup
-              && markup.getQuadPoints() != null) {
-            for (float value : markup.getQuadPoints()) quadPoints.add(value);
-          }
-          String author =
-              annotation instanceof PDAnnotationMarkup markup ? markup.getTitlePopup() : null;
-          String contents = annotation.getContents();
-          if ("Highlight".equals(annotation.getSubtype()) && (contents == null || contents.isBlank())) {
-            if (pageText == null) {
-              var collector = new TextCollector(page);
-              collector.setStartPage(number);
-              collector.setEndPage(number);
-              collector.getText(document);
-              pageText = collector.result(number, true);
-            }
-            contents = highlightedText(pageText, quadPoints);
-            if (contents == null) diagnostics.add("第 " + number + " 页高亮无法关联可提取文字");
-          }
-          annotations.add(
-              new DocumentInfo.AnnotationData(
-                  number,
-                  annotation.getSubtype(),
-                  author,
-                  contents,
-                  bounds,
-                  quadPoints));
-        }
-      }
-      return new DocumentInfo(
-          document.getNumberOfPages(), standard, custom, xmp(document, diagnostics), bookmarks, annotations, diagnostics);
+    try (var document = PdfFiles.open(input, password)) {
+      return read(document);
     }
   }
 
+  public static DocumentInfo read(PDDocument document) throws IOException {
+    PdfFiles.requireExtraction(document);
+    var standard = new LinkedHashMap<String, String>();
+    var custom = new LinkedHashMap<String, String>();
+    var information = document.getDocumentInformation();
+    for (String key : information.getMetadataKeys()) {
+      String value = information.getCustomMetadataValue(key);
+      if (value != null) (STANDARD_KEYS.contains(key) ? standard : custom).put(key, value);
+    }
+    List<String> diagnostics = new ArrayList<>();
+    var bookmarks = bookmarks(document, diagnostics);
+    List<DocumentInfo.AnnotationData> annotations = new ArrayList<>();
+    int number = 0;
+    for (var page : document.getPages()) {
+      number++;
+      PageText pageText = null;
+      for (var annotation : page.getAnnotations()) {
+        var box = annotation.getRectangle();
+        Rect bounds = box == null ? null
+            : new Rect(box.getLowerLeftX(), box.getLowerLeftY(), box.getWidth(), box.getHeight());
+        List<Float> quadPoints = new ArrayList<>();
+        if (annotation instanceof PDAnnotationTextMarkup markup
+            && markup.getQuadPoints() != null) {
+          for (float value : markup.getQuadPoints()) quadPoints.add(value);
+        }
+        String author =
+            annotation instanceof PDAnnotationMarkup markup ? markup.getTitlePopup() : null;
+        String contents = annotation.getContents();
+        if ("Highlight".equals(annotation.getSubtype()) && (contents == null || contents.isBlank())) {
+          if (pageText == null) pageText = TextCollector.collect(document, number, true);
+          contents = highlightedText(pageText, quadPoints);
+          if (contents == null) diagnostics.add("第 " + number + " 页高亮无法关联可提取文字");
+        }
+        annotations.add(new DocumentInfo.AnnotationData(
+            number, annotation.getSubtype(), author, contents, bounds, quadPoints));
+      }
+    }
+    return new DocumentInfo(
+        document.getNumberOfPages(), standard, custom, xmp(document, diagnostics), bookmarks, annotations, diagnostics);
+  }
+
+  /** 智能阅读只需要目录，无需解析所有批注和元数据。 */
+  public static List<DocumentInfo.Bookmark> bookmarks(PDDocument document) throws IOException {
+    PdfFiles.requireExtraction(document);
+    return bookmarks(document, new ArrayList<>());
+  }
+
+  private static List<DocumentInfo.Bookmark> bookmarks(PDDocument document, List<String> diagnostics)
+      throws IOException {
+    var outline = document.getDocumentCatalog().getDocumentOutline();
+    if (outline == null) return List.of();
+    return bookmarks(document, outline.getFirstChild(), Collections.newSetFromMap(new IdentityHashMap<>()),
+        diagnostics, 0);
+  }
+
   private static String highlightedText(
-      cn.edu.pdfworkbench.model.TextResult.PageText page, List<Float> points) {
+      PageText page, List<Float> points) {
     if (points.isEmpty() || points.size() % 8 != 0 || points.stream().anyMatch(v -> !Float.isFinite(v)))
       return null;
     List<Path2D.Float> regions = new ArrayList<>();
@@ -147,7 +138,8 @@ public final class PdfInfoUtils {
       }
       result.append(span.text()); previousEnd = span.end();
     }
-    return result.isEmpty() || result.toString().isBlank() ? null : result.toString().strip();
+    String text = result.toString().strip();
+    return text.isEmpty() ? null : text;
   }
 
   private static List<DocumentInfo.Bookmark> bookmarks(
@@ -176,12 +168,8 @@ public final class PdfInfoUtils {
         diagnostics.add("存在无法解析的书签目标");
       }
       String uri = item.getAction() instanceof PDActionURI action ? action.getURI() : null;
-      result.add(
-          new DocumentInfo.Bookmark(
-              item.getTitle(),
-              page,
-              uri,
-              bookmarks(document, item.getFirstChild(), visited, diagnostics, depth + 1)));
+      result.add(new DocumentInfo.Bookmark(item.getTitle(), page, uri,
+          bookmarks(document, item.getFirstChild(), visited, diagnostics, depth + 1)));
       item = item.getNextSibling();
     }
     return result;

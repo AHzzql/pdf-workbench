@@ -53,6 +53,124 @@ const message: AiMessage = {
   sequence: 1,
 };
 describe("AI 阅读界面", () => {
+  it("断流补查与推送共用序号，终态生效且旧响应不会覆盖新消息", async () => {
+    const api = mockReadingApi();
+    let stream!: EventSource;
+    vi.stubGlobal(
+      "EventSource",
+      class extends EventTarget {
+        constructor() {
+          super();
+          stream = this as unknown as EventSource;
+        }
+        close = vi.fn();
+      },
+    );
+    let reply!: (response: Response) => void;
+    let run!: AiMessage;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.includes("/runs/"))
+        return new Promise<Response>((resolve) => {
+          reply = resolve;
+        });
+      const response = await api(url, init);
+      if (!url.endsWith("/messages")) return response;
+      if (init?.method === "POST") {
+        run = { ...(await response.json()), text: "生成中", status: "RUNNING" };
+        return Response.json(run);
+      }
+      return Response.json([run]);
+    });
+    const wrapper = mount(AiAssistant, {
+      props: { file: new File(["pdf"], "a.pdf"), password: "" },
+      attachTo: document.body,
+    });
+    try {
+      click(".ai-launcher");
+      await flushPromises();
+      const disconnect = async () => {
+        stream.onerror!(new Event("error"));
+        await flushPromises();
+      };
+      const push = (seq: number, text: string) =>
+        stream.dispatchEvent(
+          new MessageEvent("snapshot", {
+            data: JSON.stringify({
+              message: { ...run, sequence: seq, text },
+              stage: "生成中",
+            }),
+          }),
+        );
+      await disconnect();
+      push(3, "新片段");
+      reply(Response.json({ ...run, sequence: 2, text: "旧片段" }));
+      await flushPromises();
+      expect(document.querySelector(".ai-answer")?.textContent).toContain(
+        "新片段",
+      );
+      await disconnect();
+      reply(
+        Response.json({
+          ...run,
+          sequence: 4,
+          text: "最终答案",
+          status: "COMPLETED",
+        }),
+      );
+      await flushPromises();
+      push(3, "迟到推送");
+      await flushPromises();
+      expect(document.querySelector(".ai-answer")?.textContent).toContain(
+        "最终答案",
+      );
+      expect(document.querySelector(".ai-stop")).toBeNull();
+      expect(stream.close).toHaveBeenCalled();
+    } finally {
+      wrapper.unmount();
+    }
+  });
+  it("工作台拒绝恢复时不替换原会话或历史指针", async () => {
+    const api = mockReadingApi();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/search"))
+        return Response.json([
+          { id: "other", documentId: "doc2", title: "另一份", updatedAt: 1 },
+        ]);
+      if (url.endsWith("/documents/doc2"))
+        return Response.json({ id: "doc2", name: "other.pdf", pages: 1 });
+      if (url.endsWith("/file")) return new Response("PDF");
+      if (url.endsWith("/other/messages"))
+        return Response.json([
+          { ...message, conversationId: "other", text: "另一份的回答" },
+        ]);
+      return api(url, init);
+    });
+    const wrapper = mount(AiAssistant, {
+      props: {
+        file: new File(["PDF"], "a.pdf"),
+        password: "",
+        restoreFile: async () => false,
+      },
+      attachTo: document.body,
+    });
+    try {
+      click(".ai-launcher");
+      await flushPromises();
+      click('[aria-label="历史对话"]');
+      await flushPromises();
+      click(".ai-history-open");
+      await flushPromises();
+      expect(localStorage.getItem("pdf-ai-conversation:guest-test")).toBe("c");
+      if (document.querySelector(".ai-history-open"))
+        click('[aria-label="历史对话"]');
+      await flushPromises();
+      expect(document.querySelector(".ai-answer")?.textContent).toContain(
+        "文档概览",
+      );
+    } finally {
+      wrapper.unmount();
+    }
+  });
   it("退出或切换账户不自动把当前 PDF 导入其他空间", async () => {
     const fetch = mockReadingApi();
     const file = new File(["PDF"], "retained.pdf");
@@ -363,7 +481,11 @@ describe("AI 阅读界面", () => {
     input.dispatchEvent(new Event("input"));
     await flushPromises();
     expect(wrapper.emitted("password")).toBeUndefined();
-    (document.querySelector(".ai-password .confirm-password") as HTMLButtonElement).click();
+    (
+      document.querySelector(
+        ".ai-password .confirm-password",
+      ) as HTMLButtonElement
+    ).click();
     await flushPromises();
     expect(wrapper.emitted("password")?.at(-1)).toEqual(["reader"]);
     expect(document.querySelector(".ai-error")).toBeNull();

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { createMemoryHistory, createRouter } from "vue-router";
 import WorkbenchView from "../src/views/WorkbenchView.vue";
+import { useAccount } from "../src/composables/useAccount";
 
 vi.mock("../src/components/PdfPreview.vue", () => ({
   default: {
@@ -16,11 +17,12 @@ let wrapper: VueWrapper | undefined;
 
 afterEach(() => {
   wrapper?.unmount();
+  useAccount().user.value = null;
   wrapper = undefined;
   vi.unstubAllGlobals();
 });
 
-async function start(tool: "text" | "tables", ...replies: Response[]) {
+async function start(tool: string, ...replies: Response[]) {
   const requests: { url: string; body: FormData }[] = [];
   const create = vi.fn<(blob: Blob) => string>(() => "blob:output");
   const revoke = vi.fn();
@@ -70,8 +72,121 @@ async function start(tool: "text" | "tables", ...replies: Response[]) {
     await input.trigger("change");
   };
   await select("验收材料.PDF");
-  return { w: wrapper, requests, select, create, revoke };
+  await flushPromises();
+  return { w: wrapper, requests, select, create, revoke, router };
 }
+
+describe("工作台状态隔离", () => {
+  const range = 'input[placeholder="全部页，例如 1,3-5"]';
+  const order = 'input[placeholder="例如 3,1-2"]';
+  it("同一文件各工具保留自己的页码，换文件时全部重置", async () => {
+    const { w, router, select } = await start("pdf-to-images");
+    await w.get(range).setValue("2");
+    await router.push("/organize");
+    expect(w.get<HTMLInputElement>(order).element.value).toBe("");
+    await w.get(order).setValue("3,1");
+    await router.push("/pdf-to-word");
+    expect(w.get<HTMLInputElement>(range).element.value).toBe("");
+    await w.get(range).setValue("4");
+    await router.push("/pdf-to-images");
+    expect(w.get<HTMLInputElement>(range).element.value).toBe("2");
+    await router.push("/organize");
+    expect(w.get<HTMLInputElement>(order).element.value).toBe("3,1");
+    await select("新.pdf");
+    for (const tool of ["pdf-to-images", "pdf-to-word"]) {
+      await router.push("/" + tool);
+      expect(w.get<HTMLInputElement>(range).element.value).toBe("");
+    }
+  });
+  it("新文档提取全部页，文本、表格、水印互不继承范围", async () => {
+    const { w, router, select, requests } = await start(
+      "text",
+      Response.json({ pages: [] }),
+    );
+    await w.get(range).setValue("3");
+    await select("一页.pdf");
+    await w.get(".parameters").trigger("submit");
+    await flushPromises();
+    expect(requests[0].body.get("pages")).toBe("");
+    await w.get(range).setValue("2");
+    for (const tool of ["tables", "watermark"]) {
+      await router.push("/" + tool);
+      expect(w.get<HTMLInputElement>(range).element.value).toBe("");
+      await w.get(range).setValue("5");
+    }
+  });
+  it("切换文件和离开移除模式后都必须再次确认", async () => {
+    const { w, select, requests } = await start("signatures");
+    const choose = (index: number) =>
+      w.findAll(".segmented button")[index].trigger("click");
+    const check = () =>
+      w.get<HTMLInputElement>('.parameters input[type="checkbox"]');
+    await choose(2);
+    await check().setValue(true);
+    await select("另一份.pdf");
+    expect(check().element.checked).toBe(false);
+    await check().setValue(true);
+    await choose(0);
+    await choose(2);
+    expect(check().element.checked).toBe(false);
+    await w.get(".parameters").trigger("submit");
+    expect(requests).toHaveLength(0);
+  });
+  it("签名请求仅提交当前模式使用的字段", async () => {
+    const { w, requests } = await start(
+      "signatures",
+      ...Array.from({ length: 3 }, () => Response.json([])),
+    );
+    const submit = async () => {
+      await w.get(".parameters").trigger("submit");
+      await flushPromises();
+      return Array.from(requests.at(-1)!.body.keys()).sort();
+    };
+    const modes = w.findAll(".segmented button");
+    await modes[1].trigger("click");
+    const picker = w.get(".file-picker input");
+    Object.defineProperty(picker.element, "files", {
+      value: [new File(["test"], "test.p12")],
+    });
+    await picker.trigger("change");
+    await w.get('[aria-label="证书密码"]').setValue("test");
+    expect(await submit()).toEqual([
+      "certificate",
+      "certificatePassword",
+      "file",
+    ]);
+    await modes[0].trigger("click");
+    expect(await submit()).toEqual(["file"]);
+    await modes[2].trigger("click");
+    await w.get('.parameters input[type="checkbox"]').setValue(true);
+    expect(await submit()).toEqual(["confirmRemoval", "file"]);
+  });
+  it("进入账户、切换账户和退出时清空草稿、附件和工作文件", async () => {
+    const { w, select } = await start("watermark");
+    for (const id of ["first", "second", ""]) {
+      await w.get('[placeholder="输入水印文字"]').setValue("上一空间的草稿");
+      await w.get(".parameters select").setValue("IMAGE");
+      const picker = w.get(".file-picker input");
+      Object.defineProperty(picker.element, "files", {
+        value: [new File(["img"], "old.png")],
+      });
+      await picker.trigger("change");
+      expect(w.text()).toContain("old.png");
+      useAccount().user.value = id
+        ? { id, email: id + "@example.test", displayName: id }
+        : null;
+      await flushPromises();
+      expect(w.findAll(".source-row")).toHaveLength(0);
+      await select("新文件.pdf");
+      expect(
+        w.get<HTMLInputElement>('[placeholder="输入水印文字"]').element.value,
+      ).toBe("");
+      await w.get(".parameters select").setValue("IMAGE");
+      expect(w.text()).not.toContain("old.png");
+      await w.get(".parameters select").setValue("TEXT");
+    }
+  });
+});
 
 function readText(blob: Blob) {
   return new Promise<string>((resolve, reject) => {

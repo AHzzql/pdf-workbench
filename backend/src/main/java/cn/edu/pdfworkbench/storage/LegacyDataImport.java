@@ -159,11 +159,7 @@ public final class LegacyDataImport {
             System.exit(2);
         }
         try {
-            var env = System.getenv();
-            var data = new DriverManagerDataSource(
-                    env.getOrDefault("DATABASE_URL", "jdbc:postgresql://127.0.0.1:15432/pdf_workbench"),
-                    env.getOrDefault("DATABASE_USER", "pdf_workbench"),
-                    env.getOrDefault("DATABASE_PASSWORD", env.get("POSTGRES_PASSWORD")));
+            var data = StorageConfiguration.migrationDataSource();
             Flyway.configure().dataSource(data).cleanDisabled(true).load().migrate();
             var result = new LegacyDataImport(new JdbcTemplate(data), new ObjectMapper()).importData(Path.of(args[0]),
                     Path.of(args[1]), Path.of(args[2]));

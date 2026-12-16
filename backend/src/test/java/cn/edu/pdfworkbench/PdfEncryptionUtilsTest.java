@@ -4,7 +4,10 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import cn.edu.pdfworkbench.exception.PdfProcessingException;
 import cn.edu.pdfworkbench.model.EncryptionOptions;
+import cn.edu.pdfworkbench.model.TextOptions;
 import cn.edu.pdfworkbench.util.PdfEncryptionUtils;
+import cn.edu.pdfworkbench.util.PdfInfoUtils;
+import cn.edu.pdfworkbench.util.PdfTextUtils;
 import java.awt.Color;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,6 +35,19 @@ class PdfEncryptionUtilsTest {
       document.save(input.toFile());
     }
     return input;
+  }
+
+  @Test
+  void sharedDocumentChecksPermissionsWithoutClosingTheCallerDocument() throws Exception {
+    Path file = directory.resolve("restricted.pdf");
+    PdfEncryptionUtils.encrypt(sample(), null, file, new EncryptionOptions("reader", "owner", 256, true, false, false));
+    try (var doc = Loader.loadPDF(file.toFile(), "reader")) {
+      assertEquals("PDF_PERMISSION_DENIED", assertThrows(PdfProcessingException.class,
+          () -> PdfTextUtils.extract(doc, new TextOptions(null, true))).getCode());
+      assertEquals("PDF_PERMISSION_DENIED", assertThrows(PdfProcessingException.class,
+          () -> PdfInfoUtils.bookmarks(doc)).getCode());
+      assertFalse(doc.getDocument().isClosed());
+    }
   }
 
   static Stream<org.junit.jupiter.params.provider.Arguments> configurations() {

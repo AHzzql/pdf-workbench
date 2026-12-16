@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test";
-import path from "node:path";
+import { encryptedSample, mergedPages } from "./pdf-fixtures";
 test("加密 PDF 仅在确认密码后重试预览", async ({ page }) => {
   await page.goto("/#/text");
   await page
     .getByLabel("选择 PDF 文件")
-    .setInputFiles(
-      path.resolve("../backend/target/verification/password-fix.pdf"),
-    );
+    .setInputFiles(await encryptedSample(page.request));
   await expect(
     page.getByText("此 PDF 需要打开密码，请输入后点击确认密码"),
   ).toBeVisible();
@@ -26,9 +24,7 @@ test("连续滚动阅读和密码显示切换", async ({ page }) => {
   await page.goto("/#/text");
   await page
     .getByLabel("选择 PDF 文件")
-    .setInputFiles(
-      path.resolve("../backend/target/verification/continuous.pdf"),
-    );
+    .setInputFiles(await mergedPages(page.request, 4));
   await expect(page.locator(".paper")).toHaveCount(4);
   await page.locator(".preview-scroll").evaluate((el) => {
     el.scrollTop = el.scrollHeight;

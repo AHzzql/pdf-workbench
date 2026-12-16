@@ -47,6 +47,13 @@ class PdfImageUtilsTest {
     var image = ImageIO.read(files.getFirst().file().toFile());
     assertEquals(2, image.getWidth());
     assertEquals(0xFF0000, image.getRGB(0, 0) & 0xFFFFFF);
+    try (var doc = org.apache.pdfbox.Loader.loadPDF(input.toFile())) {
+      var pair = PdfImageUtils.extractAndExport(doc, output, ImageFormat.PNG).getFirst();
+      assertEquals(pair.source().id(), pair.export().id());
+      assertArrayEquals(expected, pair.source().rawData());
+      assertEquals(images.getFirst().occurrences(), pair.source().occurrences());
+      assertEquals(-1L, Files.mismatch(files.getFirst().file(), pair.export().file()));
+    }
   }
 
   @Test

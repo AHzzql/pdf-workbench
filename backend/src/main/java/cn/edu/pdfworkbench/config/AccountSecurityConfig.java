@@ -35,24 +35,11 @@ public class AccountSecurityConfig {
         .formLogin(c -> c.disable())
         .httpBasic(c -> c.disable())
         .logout(c -> c.disable())
-        .exceptionHandling(
-            c ->
-                c.authenticationEntryPoint(
-                        (request, response, e) -> {
-                          response.setStatus(401);
-                          response.setContentType("application/json;charset=UTF-8");
-                          json.writeValue(
-                              response.getWriter(),
-                              new ErrorBody(401, "ACCOUNT_LOGIN_REQUIRED", "请先登录账户"));
-                        })
-                    .accessDeniedHandler(
-                        (request, response, e) -> {
-                          response.setStatus(403);
-                          response.setContentType("application/json;charset=UTF-8");
-                          json.writeValue(
-                              response.getWriter(),
-                              new ErrorBody(403, "ACCOUNT_CSRF_INVALID", "会话校验已过期，请重新提交"));
-                        }))
+        .exceptionHandling(c -> c
+            .authenticationEntryPoint((request, response, e) ->
+                new ErrorBody(401, "ACCOUNT_LOGIN_REQUIRED", "请先登录账户").writeTo(response, json))
+            .accessDeniedHandler((request, response, e) ->
+                new ErrorBody(403, "ACCOUNT_CSRF_INVALID", "会话校验已过期，请重新提交").writeTo(response, json)))
         .addFilterAfter(
             new AccountSessionFilter(service, repository, json, sessions), SecurityContextHolderFilter.class);
     return http.build();

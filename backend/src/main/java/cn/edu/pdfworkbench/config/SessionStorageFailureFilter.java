@@ -30,10 +30,8 @@ public class SessionStorageFailureFilter extends OncePerRequestFilter {
     } catch (DataAccessException e) {
       if (response.isCommitted()) throw e;
       response.reset();
-      response.setStatus(503);
-      response.setContentType("application/json;charset=UTF-8");
       response.setHeader("Cache-Control", "no-store");
-      json.writeValue(response.getWriter(), new ErrorBody(503, "SESSION_STORAGE_UNAVAILABLE", "会话服务暂不可用，请稍后重试"));
+      new ErrorBody(503, "SESSION_STORAGE_UNAVAILABLE", "会话服务暂不可用，请稍后重试").writeTo(response, json);
     }
   }
 }

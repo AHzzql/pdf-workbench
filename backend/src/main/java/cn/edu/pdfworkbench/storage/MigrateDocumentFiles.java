@@ -1,15 +1,15 @@
 package cn.edu.pdfworkbench.storage;
 
-import cn.edu.pdfworkbench.util.Identifiers;
 import cn.edu.pdfworkbench.ai.AiTypes.*;
 import cn.edu.pdfworkbench.exception.ApiException;
+import cn.edu.pdfworkbench.util.Identifiers;
+import cn.edu.pdfworkbench.util.PdfFiles;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import org.flywaydb.core.Flyway;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
 /** 将旧持久目录发布到私有对象存储，保留源文件与业务标识。 */
 public final class MigrateDocumentFiles {
@@ -61,30 +61,16 @@ public final class MigrateDocumentFiles {
                 Path content = source(base, workspace, document, ".json");
                 if (Files.size(pdf) < 5 || Files.size(pdf) > 50L * 1024 * 1024)
                     throw new IOException("Invalid legacy PDF size");
-                try (var input = Files.newInputStream(pdf)) {
-                    if (!Arrays.equals(input.readNBytes(5),
-                            "%PDF-".getBytes(java.nio.charset.StandardCharsets.US_ASCII)))
-                        throw new IOException("Invalid legacy PDF header");
-                }
+                if (!PdfFiles.hasHeader(pdf))
+                    throw new IOException("Invalid legacy PDF header");
                 var extracted = readContent(content, value.pages());
                 Path snapshot = Files.createTempFile("pdf-content-migration-", ".json");
-                DocumentStorage.Manifest manifest = null;
                 try {
                     json.writeValue(snapshot.toFile(), extracted);
-                    manifest = files.stage(workspace, document, value.hash(), pdf, snapshot);
-                    files.upload(manifest, pdf, snapshot);
-                    files.publish(manifest, () -> {
-                    });
+                    var manifest = files.stage(workspace, document, value.hash(), pdf, snapshot);
+                    // 离线迁移只发布已存在的业务记录，不创建新文档。
+                    files.uploadAndPublish(manifest, pdf, snapshot, () -> {}, () -> {});
                     migrated++;
-                } catch (IOException | RuntimeException e) {
-                    if (manifest != null) {
-                        try {
-                            files.abandon(manifest);
-                        } catch (RuntimeException cleanup) {
-                            e.addSuppressed(cleanup);
-                        }
-                    }
-                    throw e;
                 } finally {
                     Files.deleteIfExists(snapshot);
                 }
@@ -147,11 +133,7 @@ public final class MigrateDocumentFiles {
             System.exit(2);
         }
         try {
-            var env = System.getenv();
-            var data = new DriverManagerDataSource(
-                    env.getOrDefault("DATABASE_URL", "jdbc:postgresql://127.0.0.1:15432/pdf_workbench"),
-                    env.getOrDefault("DATABASE_USER", "pdf_workbench"),
-                    env.getOrDefault("DATABASE_PASSWORD", env.get("POSTGRES_PASSWORD")));
+            var data = StorageConfiguration.migrationDataSource();
             String schema;
             try (var connection = data.getConnection()) {
                 schema = connection.getSchema();
@@ -161,7 +143,7 @@ public final class MigrateDocumentFiles {
             Flyway.configure().dataSource(data).schemas(schema).defaultSchema(schema).cleanDisabled(true).load()
                     .migrate();
             var jdbc = new JdbcTemplate(data);
-            try (var objects = new S3ObjectStore(S3Settings.environment(env))) {
+            try (var objects = new S3ObjectStore(S3Settings.environment(System.getenv()))) {
                 var result = new MigrateDocumentFiles(jdbc, new ObjectMapper(), new DocumentStorage(jdbc, objects))
                         .migrate(Path.of(args[0]));
                 System.out.printf("Migrated=%d skipped=%d%n", result.migrated, result.skipped);

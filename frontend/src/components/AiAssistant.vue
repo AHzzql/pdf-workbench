@@ -11,10 +11,13 @@ import AiSuggestions from "./AiSuggestions.vue";
 import AppIcon from "./AppIcon.vue";
 import "../assets/ai.css";
 const account = useAccount();
-const props = defineProps<{ file: File | null; password: string }>();
+const props = defineProps<{
+  file: File | null;
+  password: string;
+  restoreFile?: (file: File, current: () => boolean) => Promise<boolean>;
+}>();
 const emit = defineEmits<{
   locate: [selection: Selection];
-  restore: [file: File];
   password: [value: string];
 }>();
 const {

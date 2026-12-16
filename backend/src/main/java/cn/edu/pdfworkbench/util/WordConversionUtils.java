@@ -102,27 +102,33 @@ public final class WordConversionUtils {
 
   public static void pdfToWord(Path pdf, String password, String pages, OutputStream out)
       throws IOException {
-    try (var document = PdfFiles.openForExtraction(pdf, password)) {
-      int pageCount = document.getNumberOfPages();
-      var sourcePages = PageSelection.parse(pages, pageCount).pages();
-      var selected = new HashSet<>(sourcePages);
-      for (int page = pageCount; page >= 1; page--) {
-        if (!selected.contains(page)) document.removePage(page - 1);
+    try (var document = PdfFiles.open(pdf, password)) {
+      pdfToWord(document, pdf.toAbsolutePath().getParent(), pages, out);
+    }
+  }
+
+  /** 转换时会移除未选页，传入的文档仅供当前转换任务使用。 */
+  public static void pdfToWord(PDDocument document, Path job, String pages, OutputStream out) throws IOException {
+    PdfFiles.requireExtraction(document);
+    int pageCount = document.getNumberOfPages();
+    var sourcePages = PageSelection.parse(pages, pageCount).pages();
+    var selected = new HashSet<>(sourcePages);
+    for (int page = pageCount; page >= 1; page--) {
+      if (!selected.contains(page)) document.removePage(page - 1);
+    }
+    boolean hasContent = false;
+    for (var page : document.getPages()) {
+      if (page.hasContents() || !page.getAnnotations().isEmpty()) {
+        hasContent = true;
+        break;
       }
-      boolean hasContent = false;
-      for (var page : document.getPages()) {
-        if (page.hasContents() || !page.getAnnotations().isEmpty()) {
-          hasContent = true;
-          break;
-        }
-      }
-      if (!hasContent) throw new ApiException(422, "NO_TEXT", "所选 PDF 页面为空");
-      var notes = readNotes(document, sourcePages);
-      if (notes.isEmpty()) {
-        OfficeConvert.convert(document, out, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
-      } else {
-        convertWithNotes(document, pdf.toAbsolutePath().getParent(), notes, out);
-      }
+    }
+    if (!hasContent) throw new ApiException(422, "NO_TEXT", "所选 PDF 页面为空");
+    var notes = readNotes(document, sourcePages);
+    if (notes.isEmpty()) {
+      OfficeConvert.convert(document, out, OfficeConvert.Format.DOCX, OfficeConvert.Settings.defaults());
+    } else {
+      convertWithNotes(document, job, notes, out);
     }
   }
 

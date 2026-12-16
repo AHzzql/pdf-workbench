@@ -1,15 +1,25 @@
 package cn.edu.pdfworkbench.config;
 
+import cn.edu.pdfworkbench.exception.ApiExceptionHandler.ErrorBody;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.util.Set;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
 public class RequestPolicyFilter extends OncePerRequestFilter {
+  private static final Set<String> HOSTS = Set.of("localhost", "127.0.0.1", "[::1]", "::1");
+  private final ObjectMapper json;
+
+  public RequestPolicyFilter(ObjectMapper json) {
+    this.json = json;
+  }
+
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -22,30 +32,16 @@ public class RequestPolicyFilter extends OncePerRequestFilter {
         boolean validOrigin =
             origin == null
                 || origin.matches("http://(localhost|127\\.0\\.0\\.1):(5173|5182|8080|8082)");
-        if (!validOrigin || !SetHolder.HOSTS.contains(request.getServerName())) {
-          response.setStatus(403);
-          response.setContentType("application/json;charset=UTF-8");
-          response
-              .getWriter()
-              .write("{\"status\":403,\"code\":\"ORIGIN_DENIED\",\"message\":\"不允许此访问来源\"}");
+        if (!validOrigin || !HOSTS.contains(request.getServerName())) {
+          new ErrorBody(403, "ORIGIN_DENIED", "不允许此访问来源").writeTo(response, json);
           return;
         }
       }
       if (request.getQueryString() != null) {
-        response.setStatus(400);
-        response.setContentType("application/json;charset=UTF-8");
-        response
-            .getWriter()
-            .write(
-                "{\"status\":400,\"code\":\"BODY_PARAMETERS_REQUIRED\",\"message\":\"参数必须放入请求正文\"}");
+        new ErrorBody(400, "BODY_PARAMETERS_REQUIRED", "参数必须放入请求正文").writeTo(response, json);
         return;
       }
     }
     chain.doFilter(request, response);
-  }
-
-  private static final class SetHolder {
-    private static final java.util.Set<String> HOSTS =
-        java.util.Set.of("localhost", "127.0.0.1", "[::1]", "::1");
   }
 }

@@ -3,7 +3,42 @@ import path from "node:path";
 import fs from "node:fs/promises";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-const fixture = path.resolve("../backend/target/verification/api-sample.pdf");
+import { mergedPages, samplePath as fixture } from "./pdf-fixtures";
+test("选页范围互不影响，生成的副本保留全部原页", async ({ page }) => {
+  await page.goto("/#/pdf-to-images");
+  await page
+    .getByLabel("选择 PDF 文件")
+    .setInputFiles(await mergedPages(page.request, 3));
+  await page.getByLabel("导出页面").fill("2");
+  await page.locator('.view-switch [aria-label="页面编辑器"]').click();
+  await expect(page.getByLabel("保留页面及顺序")).toHaveValue("1-3");
+  await expect(page.locator(".page-tile")).toHaveCount(3);
+  await page.getByRole("button", { name: "生成整理后的 PDF" }).click();
+  await page.locator(".reopen-result").click();
+  await expect(
+    page.locator('.source-item[aria-pressed="true"]'),
+  ).toHaveAttribute("title", "organized.pdf");
+  await expect(page.locator(".page-jump")).toContainText("/ 3");
+});
+test("删除已关闭的文件后刷新不再显示", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("选择 PDF 文件").setInputFiles(fixture);
+  await expect(page.locator('.source-item[aria-pressed="true"]')).toContainText(
+    "已保存",
+  );
+  await page.getByRole("button", { name: "从文件库关闭第 1 份文件" }).click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page
+    .getByRole("button", { name: "从文件库删除：api-sample.pdf" })
+    .click();
+  await expect(page.locator(".source-item")).toHaveCount(0);
+  const listed = page.waitForResponse((response) =>
+    response.url().endsWith("/ai/library"),
+  );
+  await page.reload();
+  expect(await (await listed).json()).toEqual([]);
+  await expect(page.locator(".source-item")).toHaveCount(0);
+});
 async function openTool(page: Page, name: string) {
   await page.getByRole("button", { name: "全部工具" }).click();
   await page

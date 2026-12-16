@@ -1,9 +1,10 @@
 package cn.edu.pdfworkbench.ai;
 
-import cn.edu.pdfworkbench.util.Identifiers;
 import static cn.edu.pdfworkbench.ai.AiTypes.*;
+
 import cn.edu.pdfworkbench.exception.ApiException;
 import cn.edu.pdfworkbench.tasks.TaskStore;
+import cn.edu.pdfworkbench.util.Identifiers;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.util.*;
@@ -81,58 +82,23 @@ public class AiRuns {
     var conversation = repository.conversation(conversationId);
     var previous=existingRequest(conversationId,ask);
     if (previous!=null) return previous;
-    var all = repository.messages(conversationId);
     if (ask.mode().equals("WELCOME")) {
       if (!ask.question().isBlank() || ask.pages() != null || ask.chapterId() != null)
         throw new ApiException(400, "INVALID_WELCOME", "文档概览不接受问题或阅读范围");
-      if (!retry && !all.isEmpty()) throw new ApiException(409, "WELCOME_EXISTS", "当前会话已存在消息");
+      if (!retry && repository.hasMessages(conversationId)) throw new ApiException(409, "WELCOME_EXISTS", "当前会话已存在消息");
     }
     if (ask.mode().equals("AUTO") && (ask.pages() != null || ask.chapterId() != null))
       throw new ApiException(400, "INVALID_SCOPE", "自动阅读的范围由问题中的页码或章节确定");
     if (busy(conversationId))
       throw new ApiException(429, "AI_BUSY", "生成任务已满，或当前会话正在生成");
     var doc = repository.document(conversation.documentId());
-    if (doc.status().equals("DELETING")) throw new ApiException(409,"DOCUMENT_DELETING","文档正在清理");
+    doc.requireReadable();
     if (!doc.id().equals(prepared.id()) || !doc.hash().equals(prepared.hash()) || doc.pages()!=prepared.pages())
       throw new ApiException(409,"DOCUMENT_CHANGED","文档文件已变更，请重新读取");
     long now = System.currentTimeMillis();
-    if (!retry && !ask.mode().equals("WELCOME"))
-      repository.save(
-          new Message(
-              UUID.randomUUID().toString(),
-              conversationId,
-              "user",
-              ask.question().isBlank()
-                  ? switch (ask.mode()) {
-                    case "BRIEF" -> "生成简要摘要";
-                    case "CHAPTER" -> "生成章节摘要";
-                    default -> "生成详细摘要";
-                  }
-                  : ask.question(),
-              "COMPLETED",
-              "",
-              ask.mode(),
-              ask.question(),
-              ask.pages(),
-              ask.chapterId(),
-              List.of(),
-              now,
-              0));
-    var message =
-        new Message(
-            ask.requestId(),
-            conversationId,
-            "assistant",
-            "",
-            "RUNNING",
-            "",
-            ask.mode(),
-            ask.question(),
-            ask.pages(),
-            ask.chapterId(),
-            List.of(),
-            now + 1,
-            0);
+    if (!retry && !ask.mode().equals("WELCOME")) repository.save(ask.userMessage(conversationId, now));
+    // 同批次的回答排在问题之后，重试时沿用请求标识且不重复写入问题。
+    var message = ask.pendingAnswer(conversationId, now + 1);
     repository.save(message);
     String title = conversation.title();
     if (title.equals("新对话") && !ask.mode().equals("WELCOME")) {
